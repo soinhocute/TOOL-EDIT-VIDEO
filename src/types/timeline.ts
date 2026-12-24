@@ -78,7 +78,7 @@ export interface VideoClip extends BaseClip {
   speed: number; // 0.25 .. 4
   volume: number; // 0 .. 2
   muted: boolean;
-  fit: 'cover' | 'contain';
+  fit: 'cover' | 'contain' | 'blur';
   scale: number; // 0.5 .. 2.5
   offsetX: number; // -0.5 .. 0.5
   offsetY: number; // -0.5 .. 0.5

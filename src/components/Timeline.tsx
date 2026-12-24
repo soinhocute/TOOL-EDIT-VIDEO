@@ -11,6 +11,7 @@ import {
   Trash2,
   Layers,
   Link2,
+  Copy,
 } from 'lucide-react';
 import { useEditorStore, getProjectDuration } from '../store/useEditorStore';
 import type { TimelineClip, TimelineTrack } from '../types/timeline';
@@ -55,6 +56,7 @@ export const Timeline: React.FC = () => {
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const deleteClip = useEditorStore((s) => s.deleteClip);
+  const duplicateClip = useEditorStore((s) => s.duplicateClip);
   const toggleTrackMute = useEditorStore((s) => s.toggleTrackMute);
   const syncMusicToVideo = useEditorStore((s) => s.syncMusicToVideo);
   const setToast = useEditorStore((s) => s.setToast);
@@ -199,6 +201,15 @@ export const Timeline: React.FC = () => {
           >
             <Scissors className="w-3 h-3 text-sky-400" />
             <span>Cắt</span>
+          </button>
+          <button
+            onClick={() => selectedClipId && duplicateClip(selectedClipId)}
+            disabled={!selectedClipId}
+            title="Nhân bản clip đang chọn (Ctrl+D)"
+            className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-zinc-200 disabled:opacity-30 cursor-pointer"
+          >
+            <Copy className="w-3 h-3 text-emerald-400" />
+            <span className="hidden sm:inline">Nhân bản</span>
           </button>
           <button
             onClick={() => selectedClipId && deleteClip(selectedClipId)}

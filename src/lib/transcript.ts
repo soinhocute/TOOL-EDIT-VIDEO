@@ -592,9 +592,15 @@ export function applyTranscriptCutsAndSync(
     syncMusic?: boolean;
     generateCaptions?: boolean;
     captionStyleKey?: keyof typeof SUBTITLE_STYLES;
+    autoPunchZoom?: boolean;
   } = {}
 ): { project: TimelineProject; summary: string[] } {
-  const { syncMusic = true, generateCaptions = true, captionStyleKey = 'tiktokYellow' } = options;
+  const {
+    syncMusic = true,
+    generateCaptions = true,
+    captionStyleKey = 'tiktokYellow',
+    autoPunchZoom = false,
+  } = options;
   let next: TimelineProject = JSON.parse(JSON.stringify(inputProject)) as TimelineProject;
   const asset = next.assets.find((a) => a.id === assetId);
   if (!asset) {
@@ -654,9 +660,12 @@ export function applyTranscriptCutsAndSync(
   let cursor = 0;
   const speed = templateClip?.speed ?? 1;
 
-  for (const range of keptRanges) {
+  for (let i = 0; i < keptRanges.length; i++) {
+    const range = keptRanges[i];
     const srcDur = range.end - range.start;
     const tlDur = roundTime(srcDur / speed);
+    const baseScale = templateClip?.scale ?? 1;
+    const punchScale = autoPunchZoom && i % 2 === 1 ? roundTime(baseScale * 1.12) : baseScale;
     newClips.push({
       id: uid('vc'),
       kind: 'video',
@@ -669,7 +678,7 @@ export function applyTranscriptCutsAndSync(
       volume: templateClip?.volume ?? 1,
       muted: templateClip?.muted ?? false,
       fit: templateClip?.fit ?? 'cover',
-      scale: templateClip?.scale ?? 1,
+      scale: punchScale,
       offsetX: templateClip?.offsetX ?? 0,
       offsetY: templateClip?.offsetY ?? 0,
       filter: templateClip?.filter ?? 'none',
@@ -709,6 +718,10 @@ export function applyTranscriptCutsAndSync(
       ? `Đã xóa ${removedCount} đoạn thoại (-${removedSec.toFixed(1)}s) và nối khít video (${cursor.toFixed(1)}s).`
       : `Giữ nguyên ${keptRanges.length} đoạn video (${cursor.toFixed(1)}s).`
   );
+
+  if (autoPunchZoom && keptRanges.length > 1) {
+    summary.push('Đã áp dụng Zoom nhảy cảnh nhẹ (1.0× ↔ 1.12×) kiểu TikTok.');
+  }
 
   // Sync captions from kept transcript segments
   if (generateCaptions) {
@@ -758,6 +771,32 @@ export function applyTranscriptCutsAndSync(
   }
 
   return { project: next, summary };
+}
+
+function formatSrtTimestamp(sec: number): string {
+  const safe = Math.max(0, sec);
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = Math.floor(safe % 60);
+  const ms = Math.round((safe - Math.floor(safe)) * 1000);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(Math.min(999, ms)).padStart(3, '0')}`;
+}
+
+/**
+ * Export current Timeline text/caption track as standard .SRT subtitle file.
+ */
+export function exportCaptionsToSrt(project: TimelineProject): string {
+  const tTrack = project.tracks.find((t) => t.type === 'text');
+  if (!tTrack || tTrack.clips.length === 0) return '';
+  const sorted = [...tTrack.clips]
+    .filter((c): c is TextClip => c.kind === 'text' && Boolean(c.text.trim()))
+    .sort((a, b) => a.start - b.start);
+  return sorted
+    .map(
+      (c, i) =>
+        `${i + 1}\n${formatSrtTimestamp(c.start)} --> ${formatSrtTimestamp(c.end)}\n${c.text.trim()}\n`
+    )
+    .join('\n');
 }
 
 /**

@@ -126,6 +126,7 @@ interface EditorState {
   updateClip: (clipId: string, updater: (clip: TimelineClip) => TimelineClip, recordHistory?: boolean) => void;
   pushHistorySnapshot: () => void;
   deleteClip: (clipId: string) => void;
+  duplicateClip: (clipId: string) => void;
   splitClipAtPlayhead: (clipId?: string) => void;
   moveClipOrder: (clipId: string, direction: 'left' | 'right') => void;
   toggleTrackMute: (trackId: string) => void;
@@ -509,6 +510,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
         true,
         { selectedClipId: selectedClipId === clipId ? null : selectedClipId }
       );
+    },
+
+    duplicateClip: (clipId) => {
+      const { project } = get();
+      let newId: string | null = null;
+      const nextTracks = project.tracks.map((t) => {
+        const orig = t.clips.find((c) => c.id === clipId);
+        if (!orig) return t;
+        const dur = Math.max(0.2, orig.end - orig.start);
+        const start = roundTime(orig.end);
+        const end = roundTime(start + dur);
+        const copyId = uid(orig.kind === 'video' ? 'vc' : orig.kind === 'text' ? 'tx' : orig.kind === 'overlay' ? 'ov' : 'ac');
+        newId = copyId;
+        const copy: TimelineClip =
+          orig.kind === 'text'
+            ? { ...orig, id: copyId, start, end, style: { ...orig.style } }
+            : { ...orig, id: copyId, start, end };
+        return {
+          ...t,
+          clips: [...t.clips, copy].sort((a, b) => a.start - b.start),
+        };
+      });
+      if (newId) {
+        commit({ ...project, tracks: nextTracks }, true, { selectedClipId: newId });
+        get().setToast('Đã nhân bản clip ngay phía sau!', 'success');
+      }
     },
 
     splitClipAtPlayhead: (explicitClipId) => {

@@ -57,6 +57,11 @@ export function App() {
       } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         state.splitClipAtPlayhead();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (state.selectedClipId) {
+          e.preventDefault();
+          state.duplicateClip(state.selectedClipId);
+        }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (state.selectedClipId) {
           e.preventDefault();

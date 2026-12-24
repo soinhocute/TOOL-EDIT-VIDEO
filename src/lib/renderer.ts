@@ -152,6 +152,32 @@ export function renderFrameToCanvas(
         let baseW = width;
         let baseH = height;
 
+        if (vClip.fit === 'blur') {
+          // Draw soft zoomed blurred backdrop (CapCut/TikTok style for horizontal video inside 9:16 frame)
+          let bgW = width;
+          let bgH = height;
+          if (mediaAspect > canvasAspect) {
+            bgH = height;
+            bgW = height * mediaAspect;
+          } else {
+            bgW = width;
+            bgH = width / mediaAspect;
+          }
+          const bgScale = 1.14;
+          const bdw = bgW * bgScale;
+          const bdh = bgH * bgScale;
+          const bdx = (width - bdw) / 2;
+          const bdy = (height - bdh) / 2;
+          ctx.globalAlpha = clamp(alpha, 0, 1);
+          ctx.filter = `blur(${Math.max(10, Math.round(width * 0.025))}px) brightness(0.7)`;
+          try {
+            ctx.drawImage(media, bdx, bdy, bdw, bdh);
+          } catch {
+            // ignore
+          }
+          ctx.filter = 'none';
+        }
+
         if (vClip.fit === 'cover') {
           if (mediaAspect > canvasAspect) {
             baseH = height;

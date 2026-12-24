@@ -23,13 +23,14 @@ import { runCloudAIDirector } from '../lib/aiDirector';
 import {
   applyTranscriptCutsAndSync,
   createSampleTikTokTranscript,
+  exportCaptionsToSrt,
   findMatchingSegmentIdsAI,
   findMatchingSegmentIdsLocal,
   parseSrtOrVtt,
   transcribeAssetWithAI,
 } from '../lib/transcript';
-import { formatTime } from '../lib/id';
-import type { TranscriptSegment } from '../types/timeline';
+import { downloadBlob, formatTime } from '../lib/id';
+import { SUBTITLE_STYLES, type TranscriptSegment } from '../types/timeline';
 
 interface AutoEditModalProps {
   open: boolean;
@@ -112,6 +113,8 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
   const [srtText, setSrtText] = useState('');
   const [syncMusicOpt, setSyncMusicOpt] = useState(true);
   const [genCaptionsOpt, setGenCaptionsOpt] = useState(true);
+  const [autoPunchZoomOpt, setAutoPunchZoomOpt] = useState(true);
+  const [captionStyleKey, setCaptionStyleKey] = useState<keyof typeof SUBTITLE_STYLES>('tiktokYellow');
   const srtFileRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
@@ -251,7 +254,8 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
     const res = applyTranscriptCutsAndSync(project, activeAsset.id, segments, {
       syncMusic: syncMusicOpt,
       generateCaptions: genCaptionsOpt,
-      captionStyleKey: 'tiktokYellow',
+      captionStyleKey,
+      autoPunchZoom: autoPunchZoomOpt,
     });
     applyProjectSnapshot(res.project, true);
     setSummary(res.summary);
@@ -546,6 +550,24 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
                       Dán SRT
                     </button>
                     <button
+                      onClick={() => {
+                        const srt = exportCaptionsToSrt(project);
+                        if (!srt) {
+                          setToast('Chưa có phụ đề nào trên Timeline để xuất .SRT.', 'info');
+                          return;
+                        }
+                        downloadBlob(
+                          new Blob([srt], { type: 'text/plain;charset=utf-8' }),
+                          `${project.name.trim().replace(/\s+/g, '_') || 'phude'}.srt`
+                        );
+                        setToast('Đã tải file phụ đề .SRT!', 'success');
+                      }}
+                      title="Xuất phụ đề hiện tại trên Timeline ra file .SRT"
+                      className="px-2.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 cursor-pointer"
+                    >
+                      Xuất .SRT
+                    </button>
+                    <button
                       onClick={handleLoadSampleTranscript}
                       className="px-2.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 cursor-pointer"
                     >
@@ -633,25 +655,55 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
                   )}
 
                   {/* Options */}
-                  <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-zinc-200">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={syncMusicOpt}
-                        onChange={(e) => setSyncMusicOpt(e.target.checked)}
-                        className="accent-violet-500"
-                      />
-                      Tự khớp nhạc nền với video mới
-                    </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={genCaptionsOpt}
-                        onChange={(e) => setGenCaptionsOpt(e.target.checked)}
-                        className="accent-violet-500"
-                      />
-                      Tự tạo caption từ lời thoại còn lại
-                    </label>
+                  <div className="space-y-2 pt-1 text-[11px] text-zinc-200">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={syncMusicOpt}
+                          onChange={(e) => setSyncMusicOpt(e.target.checked)}
+                          className="accent-violet-500"
+                        />
+                        Khớp nhạc nền với video mới
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={genCaptionsOpt}
+                          onChange={(e) => setGenCaptionsOpt(e.target.checked)}
+                          className="accent-violet-500"
+                        />
+                        Tạo caption đồng bộ
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoPunchZoomOpt}
+                          onChange={(e) => setAutoPunchZoomOpt(e.target.checked)}
+                          className="accent-violet-500"
+                        />
+                        Zoom nhảy cảnh nhẹ (1.0× ↔ 1.12×)
+                      </label>
+                    </div>
+                    {genCaptionsOpt && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] text-zinc-400">Kiểu phụ đề:</span>
+                        {Object.entries(SUBTITLE_STYLES).map(([key, preset]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setCaptionStyleKey(key as keyof typeof SUBTITLE_STYLES)}
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer ${
+                              captionStyleKey === key
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </>
               )}

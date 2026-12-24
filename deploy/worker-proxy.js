@@ -11,13 +11,25 @@
  */
 
 function corsHeaders(request, env) {
-  const allowed = (env && env.ALLOWED_ORIGIN) || '*';
-  const origin = request.headers.get('Origin') || '*';
-  const allowOrigin = allowed === '*' ? '*' : origin === allowed ? origin : allowed;
+  const allowedRaw = (env && env.ALLOWED_ORIGIN) || '*';
+  const origin = request.headers.get('Origin') || '';
+  if (allowedRaw === '*') {
+    return {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    };
+  }
+  const allowList = allowedRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allowOrigin = allowList.includes(origin) ? origin : allowList[0] || '*';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
   };
 }
 

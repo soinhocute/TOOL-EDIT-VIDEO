@@ -11,6 +11,7 @@ import {
   Music,
   Film,
   Layers,
+  Copy,
 } from 'lucide-react';
 import {
   FILTER_PRESETS,
@@ -27,6 +28,7 @@ export const InspectorPanel: React.FC = () => {
   const updateClip = useEditorStore((s) => s.updateClip);
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot);
   const deleteClip = useEditorStore((s) => s.deleteClip);
+  const duplicateClip = useEditorStore((s) => s.duplicateClip);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const moveClipOrder = useEditorStore((s) => s.moveClipOrder);
 
@@ -85,20 +87,27 @@ export const InspectorPanel: React.FC = () => {
       </div>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <button
           onClick={() => splitClipAtPlayhead(selected!.id)}
-          className="py-2 px-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 flex items-center justify-center gap-1.5 font-medium cursor-pointer"
+          className="py-2 px-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 flex items-center justify-center gap-1 font-medium text-[11px] cursor-pointer"
         >
           <Scissors className="w-3.5 h-3.5 text-sky-400" />
-          Cắt đôi (S)
+          Cắt (S)
+        </button>
+        <button
+          onClick={() => duplicateClip(selected!.id)}
+          className="py-2 px-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 flex items-center justify-center gap-1 font-medium text-[11px] cursor-pointer"
+        >
+          <Copy className="w-3.5 h-3.5 text-emerald-400" />
+          Nhân bản
         </button>
         <button
           onClick={() => deleteClip(selected!.id)}
-          className="py-2 px-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 flex items-center justify-center gap-1.5 font-medium cursor-pointer"
+          className="py-2 px-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 flex items-center justify-center gap-1 font-medium text-[11px] cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          Xóa clip
+          Xóa
         </button>
       </div>
 
@@ -127,20 +136,20 @@ export const InspectorPanel: React.FC = () => {
             <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Hiển thị & Cắt khung
             </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['cover', 'contain'] as const).map((fit) => (
+            <div className="grid grid-cols-3 gap-1">
+              {(['cover', 'blur', 'contain'] as const).map((fit) => (
                 <button
                   key={fit}
                   onClick={() =>
                     updateClip(selected!.id, (c) => (c.kind === 'video' ? { ...c, fit } : c), true)
                   }
-                  className={`py-1.5 rounded-lg border font-medium transition cursor-pointer ${
+                  className={`py-1.5 px-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
                     selected.fit === fit
                       ? 'bg-violet-600/30 border-violet-500 text-violet-200'
                       : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
                   }`}
                 >
-                  {fit === 'cover' ? 'Lấp đầy (Cover)' : 'Vừa khung (Fit)'}
+                  {fit === 'cover' ? 'Lấp đầy' : fit === 'blur' ? 'Nền mờ' : 'Vừa khung'}
                 </button>
               ))}
             </div>
