@@ -12,10 +12,12 @@ import {
   Link2,
   Loader2,
   Layers,
+  Smile,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import { createDemoMediaPack, ingestMediaFile } from '../lib/media';
 import { formatBytes, formatTime } from '../lib/id';
+import { STICKER_EMOJIS } from '../types/timeline';
 
 interface MediaPanelProps {
   onOpenAutoEdit: () => void;
@@ -27,6 +29,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({ onOpenAutoEdit }) => {
   const addAssetToTimeline = useEditorStore((s) => s.addAssetToTimeline);
   const addOverlayClip = useEditorStore((s) => s.addOverlayClip);
   const addTextClip = useEditorStore((s) => s.addTextClip);
+  const addStickerClip = useEditorStore((s) => s.addStickerClip);
   const removeAsset = useEditorStore((s) => s.removeAsset);
   const relinkAssetFile = useEditorStore((s) => s.relinkAssetFile);
   const setToast = useEditorStore((s) => s.setToast);
@@ -35,6 +38,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({ onOpenAutoEdit }) => {
   const relinkInputRef = useRef<HTMLInputElement>(null);
   const [relinkTargetId, setRelinkTargetId] = useState<string | null>(null);
   const [loadingText, setLoadingText] = useState<string | null>(null);
+  const [showStickers, setShowStickers] = useState(false);
   const loading = loadingText !== null;
 
   const handleFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -100,22 +104,50 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({ onOpenAutoEdit }) => {
           {loadingText || 'Thêm Video / Ảnh / Nhạc'}
         </button>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           <button
             onClick={() => addTextClip('Tiêu đề nổi bật', undefined, 3)}
-            className="py-2 px-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="py-2 px-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-medium text-zinc-200 flex items-center justify-center gap-1 transition cursor-pointer"
           >
             <Type className="w-3.5 h-3.5 text-amber-400" />
-            Thêm Chữ
+            Chữ
+          </button>
+          <button
+            onClick={() => setShowStickers((v) => !v)}
+            className={`py-2 px-1.5 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 transition cursor-pointer ${
+              showStickers
+                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                : 'bg-white/5 hover:bg-white/10 border-white/10 text-zinc-200'
+            }`}
+          >
+            <Smile className="w-3.5 h-3.5 text-amber-300" />
+            Sticker
           </button>
           <button
             onClick={onOpenAutoEdit}
-            className="py-2 px-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 text-[11px] font-semibold text-violet-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="py-2 px-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 text-[10px] font-semibold text-violet-200 flex items-center justify-center gap-1 transition cursor-pointer"
           >
             <Wand2 className="w-3.5 h-3.5 text-violet-300" />
             Dựng AI
           </button>
         </div>
+
+        {showStickers && (
+          <div className="p-2 rounded-xl bg-black/35 border border-white/10 grid grid-cols-6 gap-1">
+            {STICKER_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                onClick={() => {
+                  addStickerClip(emoji);
+                  setToast(`Đã thêm nhãn dán ${emoji} — kéo trên Preview để đặt vị trí!`, 'success');
+                }}
+                className="h-8 rounded-lg hover:bg-white/15 flex items-center justify-center text-lg transition cursor-pointer"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Asset List */}

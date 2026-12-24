@@ -110,6 +110,10 @@ interface EditorState {
 
   renameProject: (name: string) => void;
   setAspectRatio: (ratio: AspectRatioId) => void;
+  setCanvasBgColor: (color: string) => void;
+  applyToAllVideoClips: (patch: Partial<VideoClip>) => void;
+  applyStyleToAllTextClips: (style: Partial<TextClip['style']>) => void;
+  addStickerClip: (emoji: string) => void;
   resetProject: () => void;
   loadImportedProject: (project: TimelineProject) => void;
   applyProjectSnapshot: (project: TimelineProject, recordHistory?: boolean) => void;
@@ -225,6 +229,70 @@ export const useEditorStore = create<EditorState>((set, get) => {
           height: spec.height,
         },
       });
+    },
+
+    setCanvasBgColor: (bgColor) => {
+      commit({
+        ...get().project,
+        canvas: { ...get().project.canvas, bgColor },
+      });
+    },
+
+    applyToAllVideoClips: (patch) => {
+      const { project } = get();
+      const nextTracks = project.tracks.map((t) =>
+        t.type === 'video'
+          ? {
+              ...t,
+              clips: t.clips.map((c) => (c.kind === 'video' ? { ...c, ...patch } : c)),
+            }
+          : t
+      );
+      commit({ ...project, tracks: nextTracks }, true);
+      get().setToast('Đã áp dụng cho toàn bộ clip video/ảnh!', 'success');
+    },
+
+    applyStyleToAllTextClips: (stylePatch) => {
+      const { project } = get();
+      const nextTracks = project.tracks.map((t) =>
+        t.type === 'text'
+          ? {
+              ...t,
+              clips: t.clips.map((c) =>
+                c.kind === 'text' ? { ...c, style: { ...c.style, ...stylePatch } } : c
+              ),
+            }
+          : t
+      );
+      commit({ ...project, tracks: nextTracks }, true);
+      get().setToast('Đã đồng bộ kiểu chữ cho toàn bộ phụ đề!', 'success');
+    },
+
+    addStickerClip: (emoji) => {
+      const { project, playhead } = get();
+      const start = roundTime(playhead);
+      const newClip: TextClip = {
+        id: uid('st'),
+        kind: 'text',
+        text: emoji,
+        start,
+        end: roundTime(start + 2.5),
+        style: {
+          ...DEFAULT_TEXT_STYLE,
+          fontSize: 120,
+          strokeWidth: 0,
+          bgOpacity: 0,
+          x: 0.5,
+          y: 0.35,
+          animation: 'pop',
+        },
+      };
+      const nextTracks = project.tracks.map((t) =>
+        t.type === 'text'
+          ? { ...t, clips: [...t.clips, newClip].sort((a, b) => a.start - b.start) }
+          : t
+      );
+      commit({ ...project, tracks: nextTracks }, true, { selectedClipId: newClip.id });
     },
 
     resetProject: () => {

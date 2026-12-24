@@ -70,6 +70,33 @@ export interface BaseClip {
   end: number; // timeline end in seconds
 }
 
+export type TransitionType = 'none' | 'fade' | 'slide-left' | 'slide-up' | 'zoom-in' | 'flash';
+
+export const TRANSITION_PRESETS: Record<TransitionType, { label: string }> = {
+  none: { label: 'Không' },
+  fade: { label: 'Mờ dần' },
+  'slide-left': { label: 'Trượt trái' },
+  'slide-up': { label: 'Trượt lên' },
+  'zoom-in': { label: 'Phóng vào' },
+  flash: { label: 'Chớp sáng' },
+};
+
+export type VideoEffectType = 'none' | 'cinema-bars' | 'vignette' | 'shake' | 'pulse' | 'glitch';
+
+export const EFFECT_PRESETS: Record<VideoEffectType, { label: string }> = {
+  none: { label: 'Không' },
+  'cinema-bars': { label: 'Viền phim' },
+  vignette: { label: 'Tối góc' },
+  shake: { label: 'Rung lắc' },
+  pulse: { label: 'Nhịp tim' },
+  glitch: { label: 'Glitch RGB' },
+};
+
+export const STICKER_EMOJIS = [
+  '🔥', '💯', '⚡', '🎉', '✨', '❤️', '👇', '👉', '🛒', '💸', '⭐', '✅',
+  '❌', '🚀', '📌', '🎁', '😱', '😂', '🎯', '⏰', '📢', '💎', '👑', '💥',
+];
+
 export interface VideoClip extends BaseClip {
   kind: 'video';
   assetId: string;
@@ -82,18 +109,28 @@ export interface VideoClip extends BaseClip {
   scale: number; // 0.5 .. 2.5
   offsetX: number; // -0.5 .. 0.5
   offsetY: number; // -0.5 .. 0.5
+  flipH?: boolean;
+  flipV?: boolean;
+  rotation?: 0 | 90 | 180 | 270;
   filter: FilterPresetId;
   brightness: number; // 0.5 .. 1.5
   contrast: number; // 0.5 .. 1.5
+  saturation?: number; // 0 .. 2
+  warmth?: number; // -1 .. 1
   fadeIn: number; // seconds
   fadeOut: number; // seconds
   kenBurns?: 'none' | 'zoom-in' | 'zoom-out';
+  transition?: TransitionType;
+  transitionDuration?: number; // seconds (0.15..1.0)
+  effect?: VideoEffectType;
 }
 
 export interface TextStyle {
   fontFamily: string;
   fontSize: number; // px relative to canvas width 1080
   bold: boolean;
+  uppercase?: boolean;
+  shadow?: boolean;
   color: string;
   strokeColor: string;
   strokeWidth: number;

@@ -42,6 +42,16 @@ function buildFilterString(clip: VideoClip): string {
   if (base !== 'none') parts.push(base);
   if (Math.abs(clip.brightness - 1) > 0.01) parts.push(`brightness(${clip.brightness.toFixed(2)})`);
   if (Math.abs(clip.contrast - 1) > 0.01) parts.push(`contrast(${clip.contrast.toFixed(2)})`);
+  if (clip.saturation !== undefined && Math.abs(clip.saturation - 1) > 0.01) {
+    parts.push(`saturate(${clip.saturation.toFixed(2)})`);
+  }
+  if (clip.warmth !== undefined && Math.abs(clip.warmth) > 0.02) {
+    if (clip.warmth > 0) {
+      parts.push(`sepia(${(clip.warmth * 0.45).toFixed(2)})`);
+    } else {
+      parts.push(`hue-rotate(${Math.round(clip.warmth * 28)}deg)`);
+    }
+  }
   return parts.length > 0 ? parts.join(' ') : 'none';
 }
 
@@ -203,21 +213,111 @@ export function renderFrameToCanvas(
           kbScale = 1.08 - 0.08 * progress;
         }
 
-        const finalScale = vClip.scale * kbScale;
+        // Transition animation at clip start
+        const trType = vClip.transition || 'none';
+        const trDur = clamp(vClip.transitionDuration ?? 0.4, 0.12, Math.min(1.0, clipDur * 0.6));
+        let trOffsetX = 0;
+        let trOffsetY = 0;
+        let trScale = 1;
+        let flashAlpha = 0;
+        if (trType !== 'none' && localT < trDur) {
+          const tp = clamp(localT / trDur, 0, 1);
+          const ease = 1 - Math.pow(1 - tp, 3);
+          if (trType === 'fade') {
+            alpha = Math.min(alpha, clamp(0.15 + ease * 0.85, 0, 1));
+          } else if (trType === 'slide-left') {
+            trOffsetX = (1 - ease) * width;
+          } else if (trType === 'slide-up') {
+            trOffsetY = (1 - ease) * height;
+          } else if (trType === 'zoom-in') {
+            trScale = 1.28 - ease * 0.28;
+            alpha = Math.min(alpha, clamp(0.25 + ease * 0.75, 0, 1));
+          } else if (trType === 'flash') {
+            flashAlpha = (1 - tp) * 0.88;
+          }
+        }
+
+        // Video VFX (CapCut-style)
+        const fx = vClip.effect || 'none';
+        let fxOffsetX = 0;
+        let fxOffsetY = 0;
+        let fxScale = 1;
+        if (fx === 'shake') {
+          fxOffsetX = Math.sin(time * 42) * width * 0.012;
+          fxOffsetY = Math.cos(time * 37) * height * 0.008;
+          fxScale = 1.04;
+        } else if (fx === 'pulse') {
+          fxScale = 1 + 0.045 * Math.pow(Math.sin(time * Math.PI * 2.2), 2);
+        }
+
+        const finalScale = vClip.scale * kbScale * trScale * fxScale;
         const drawW = baseW * finalScale;
         const drawH = baseH * finalScale;
-        const drawX = (width - drawW) / 2 + vClip.offsetX * width;
-        const drawY = (height - drawH) / 2 + vClip.offsetY * height;
+        const centerX = width / 2 + vClip.offsetX * width + trOffsetX + fxOffsetX;
+        const centerY = height / 2 + vClip.offsetY * height + trOffsetY + fxOffsetY;
+        const rotRad = ((vClip.rotation || 0) * Math.PI) / 180;
+        const sx = vClip.flipH ? -1 : 1;
+        const sy = vClip.flipV ? -1 : 1;
 
+        ctx.save();
         ctx.globalAlpha = clamp(alpha, 0, 1);
         const filterStr = buildFilterString(vClip);
         if (filterStr !== 'none') ctx.filter = filterStr;
+        ctx.translate(centerX, centerY);
+        if (rotRad !== 0) ctx.rotate(rotRad);
+        if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
         try {
-          ctx.drawImage(media, drawX, drawY, drawW, drawH);
+          ctx.drawImage(media, -drawW / 2, -drawH / 2, drawW, drawH);
+          // Lightweight Glitch RGB horizontal shift overlay
+          if (fx === 'glitch' && Math.sin(time * 19) > 0.45) {
+            ctx.globalAlpha = 0.28;
+            ctx.filter = 'hue-rotate(150deg) saturate(2.5)';
+            ctx.drawImage(
+              media,
+              -drawW / 2 + width * 0.02,
+              -drawH / 2 - height * 0.004,
+              drawW,
+              drawH
+            );
+            ctx.filter = 'hue-rotate(-140deg) saturate(2.5)';
+            ctx.drawImage(
+              media,
+              -drawW / 2 - width * 0.02,
+              -drawH / 2 + height * 0.004,
+              drawW,
+              drawH
+            );
+          }
         } catch {
           // Video frame not ready yet
         }
-        if (filterStr !== 'none') ctx.filter = 'none';
+        ctx.restore();
+
+        // Post-FX overlays
+        if (fx === 'vignette') {
+          const vGrad = ctx.createRadialGradient(
+            width / 2,
+            height / 2,
+            Math.min(width, height) * 0.28,
+            width / 2,
+            height / 2,
+            Math.max(width, height) * 0.72
+          );
+          vGrad.addColorStop(0, 'rgba(0,0,0,0)');
+          vGrad.addColorStop(1, 'rgba(0,0,0,0.68)');
+          ctx.fillStyle = vGrad;
+          ctx.fillRect(0, 0, width, height);
+        } else if (fx === 'cinema-bars') {
+          const barH = Math.round(height * 0.11);
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, width, barH);
+          ctx.fillRect(0, height - barH, width, barH);
+        }
+
+        if (flashAlpha > 0.01) {
+          ctx.fillStyle = `rgba(255,255,255,${flashAlpha.toFixed(2)})`;
+          ctx.fillRect(0, 0, width, height);
+        }
         ctx.globalAlpha = 1;
       }
     } else {
@@ -325,8 +425,9 @@ export function renderFrameToCanvas(
     ctx.textAlign = style.align;
     ctx.textBaseline = 'middle';
 
+    const displayText = style.uppercase ? tx.text.toUpperCase() : tx.text;
     const maxWidth = width * 0.86;
-    const lines = wrapTextLines(ctx, tx.text, fontStr, maxWidth);
+    const lines = wrapTextLines(ctx, displayText, fontStr, maxWidth);
     const lineHeight = fontPx * 1.24;
     const totalH = lines.length * lineHeight;
 
@@ -371,6 +472,11 @@ export function renderFrameToCanvas(
     }
 
     const startY = -totalH / 2 + lineHeight / 2;
+    if (style.shadow) {
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = Math.max(4, Math.round(fontPx * 0.22));
+      ctx.shadowOffsetY = Math.max(2, Math.round(fontPx * 0.07));
+    }
     for (let i = 0; i < lines.length; i++) {
       const ly = startY + i * lineHeight;
       if (style.strokeWidth > 0) {

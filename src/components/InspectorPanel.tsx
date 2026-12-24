@@ -12,12 +12,22 @@ import {
   Film,
   Layers,
   Copy,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCw,
+  Sparkles,
 } from 'lucide-react';
 import {
+  ASPECT_RATIOS,
+  EFFECT_PRESETS,
   FILTER_PRESETS,
   SUBTITLE_STYLES,
+  TRANSITION_PRESETS,
+  type AspectRatioId,
   type FilterPresetId,
   type TimelineClip,
+  type TransitionType,
+  type VideoEffectType,
 } from '../types/timeline';
 import { useEditorStore } from '../store/useEditorStore';
 import { clamp, formatTime, roundTime } from '../lib/id';
@@ -31,6 +41,10 @@ export const InspectorPanel: React.FC = () => {
   const duplicateClip = useEditorStore((s) => s.duplicateClip);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const moveClipOrder = useEditorStore((s) => s.moveClipOrder);
+  const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
+  const setCanvasBgColor = useEditorStore((s) => s.setCanvasBgColor);
+  const applyToAllVideoClips = useEditorStore((s) => s.applyToAllVideoClips);
+  const applyStyleToAllTextClips = useEditorStore((s) => s.applyStyleToAllTextClips);
 
   let selected: TimelineClip | null = null;
   for (const t of project.tracks) {
@@ -42,13 +56,78 @@ export const InspectorPanel: React.FC = () => {
   }
 
   if (!selected) {
+    const bgSwatches = ['#000000', '#111827', '#1e1b4b', '#0f766e', '#701a75', '#ffffff'];
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 text-center text-zinc-400">
-        <Sliders className="w-8 h-8 mb-2 opacity-40" />
-        <p className="text-xs font-semibold text-zinc-300">Chưa chọn đoạn clip nào</p>
-        <p className="text-[11px] mt-1 leading-relaxed">
-          Chạm vào một block Video, Chữ/Phụ đề hoặc Nhạc nền trên Timeline để chỉnh sửa chi tiết.
-        </p>
+      <div className="h-full overflow-y-auto p-3 space-y-4 text-xs">
+        <div className="flex flex-col items-center text-center py-3 px-2 rounded-xl bg-white/[0.03] border border-white/10">
+          <Sliders className="w-6 h-6 mb-1.5 text-violet-400 opacity-80" />
+          <p className="text-xs font-semibold text-zinc-200">Cài đặt khung hình (Canvas)</p>
+          <p className="text-[10px] text-zinc-400 mt-0.5">
+            Chạm vào 1 clip trên Timeline để chỉnh chi tiết.
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Tỷ lệ khung hình
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(ASPECT_RATIOS) as AspectRatioId[]).map((key) => (
+              <button
+                key={key}
+                onClick={() => setAspectRatio(key)}
+                className={`py-2 px-2 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                  project.canvas.aspectRatio === key
+                    ? 'bg-violet-600/30 border-violet-500 text-violet-100'
+                    : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
+                }`}
+              >
+                {key}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Màu nền Canvas
+          </p>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {bgSwatches.map((hex) => (
+              <button
+                key={hex}
+                onClick={() => setCanvasBgColor(hex)}
+                title={hex}
+                style={{ backgroundColor: hex }}
+                className={`w-7 h-7 rounded-lg border cursor-pointer transition ${
+                  project.canvas.bgColor === hex
+                    ? 'border-white ring-2 ring-violet-400 scale-105'
+                    : 'border-white/20'
+                }`}
+              />
+            ))}
+            <input
+              type="color"
+              value={project.canvas.bgColor || '#000000'}
+              onChange={(e) => setCanvasBgColor(e.target.value)}
+              aria-label="Màu nền tùy chỉnh"
+              className="w-7 h-7 rounded-lg border border-white/20 bg-transparent cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5 pt-2 border-t border-white/10">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Phím tắt nhanh (Laptop)
+          </p>
+          <div className="space-y-1 text-[10px] text-zinc-400">
+            <div className="flex justify-between"><span>Phát / Tạm dừng</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">Space</kbd></div>
+            <div className="flex justify-between"><span>Cắt đôi clip</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">S</kbd></div>
+            <div className="flex justify-between"><span>Nhân bản clip</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">Ctrl+D</kbd></div>
+            <div className="flex justify-between"><span>Hoàn tác / Làm lại</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">Ctrl+Z/Y</kbd></div>
+            <div className="flex justify-between"><span>Xóa clip</span><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">Del</kbd></div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -198,6 +277,151 @@ export const InspectorPanel: React.FC = () => {
                 <option value="zoom-out" className="bg-zinc-900">Zoom ra dần</option>
               </select>
             </label>
+
+            {/* CapCut Flip / Rotate */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                onClick={() =>
+                  updateClip(
+                    selected!.id,
+                    (c) => (c.kind === 'video' ? { ...c, flipH: !c.flipH } : c),
+                    true
+                  )
+                }
+                title="Lật ngang"
+                className={`py-1.5 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                  selected.flipH
+                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" /> Ngang
+              </button>
+              <button
+                onClick={() =>
+                  updateClip(
+                    selected!.id,
+                    (c) => (c.kind === 'video' ? { ...c, flipV: !c.flipV } : c),
+                    true
+                  )
+                }
+                title="Lật dọc"
+                className={`py-1.5 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                  selected.flipV
+                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <FlipVertical2 className="w-3.5 h-3.5" /> Dọc
+              </button>
+              <button
+                onClick={() =>
+                  updateClip(
+                    selected!.id,
+                    (c) =>
+                      c.kind === 'video'
+                        ? { ...c, rotation: (((c.rotation || 0) + 90) % 360) as 0 | 90 | 180 | 270 }
+                        : c,
+                    true
+                  )
+                }
+                title="Xoay 90 độ"
+                className="py-1.5 rounded-lg border bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" /> {selected.rotation || 0}°
+              </button>
+            </div>
+          </div>
+
+          {/* Transitions & VFX (CapCut style) */}
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-fuchsia-400" /> Chuyển cảnh & Hiệu ứng
+              </p>
+              <button
+                onClick={() =>
+                  applyToAllVideoClips({
+                    transition: selected.transition || 'none',
+                    transitionDuration: selected.transitionDuration ?? 0.4,
+                    effect: selected.effect || 'none',
+                  })
+                }
+                className="text-[10px] text-sky-400 hover:text-sky-300 font-medium cursor-pointer"
+              >
+                Áp tất cả
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1">
+              {(Object.keys(TRANSITION_PRESETS) as TransitionType[]).map((tid) => (
+                <button
+                  key={tid}
+                  onClick={() =>
+                    updateClip(
+                      selected!.id,
+                      (c) => (c.kind === 'video' ? { ...c, transition: tid } : c),
+                      true
+                    )
+                  }
+                  className={`py-1.5 px-1 rounded-lg text-[10px] font-medium border transition cursor-pointer ${
+                    (selected.transition || 'none') === tid
+                      ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200'
+                      : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
+                  }`}
+                >
+                  {TRANSITION_PRESETS[tid].label}
+                </button>
+              ))}
+            </div>
+
+            {(selected.transition || 'none') !== 'none' && (
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Thời lượng chuyển cảnh</span>
+                  <span className="font-mono">{(selected.transitionDuration ?? 0.4).toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.15}
+                  max={1.0}
+                  step={0.05}
+                  value={selected.transitionDuration ?? 0.4}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, transitionDuration: parseFloat(e.target.value) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+            )}
+
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pt-1">
+              Hiệu ứng hình ảnh (VFX)
+            </p>
+            <div className="grid grid-cols-3 gap-1">
+              {(Object.keys(EFFECT_PRESETS) as VideoEffectType[]).map((eid) => (
+                <button
+                  key={eid}
+                  onClick={() =>
+                    updateClip(
+                      selected!.id,
+                      (c) => (c.kind === 'video' ? { ...c, effect: eid } : c),
+                      true
+                    )
+                  }
+                  className={`py-1.5 px-1 rounded-lg text-[10px] font-medium border transition cursor-pointer ${
+                    (selected.effect || 'none') === eid
+                      ? 'bg-violet-500/30 border-violet-400 text-violet-200'
+                      : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'
+                  }`}
+                >
+                  {EFFECT_PRESETS[eid].label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Speed & Audio */}
@@ -342,6 +566,64 @@ export const InspectorPanel: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
                 <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Bão hòa</span>
+                  <span>{Math.round((selected.saturation ?? 1) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={selected.saturation ?? 1}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, saturation: parseFloat(e.target.value) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Độ ấm</span>
+                  <span>{Math.round((selected.warmth ?? 0) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={selected.warmth ?? 0}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, warmth: parseFloat(e.target.value) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+            </div>
+
+            <button
+              onClick={() =>
+                applyToAllVideoClips({
+                  filter: selected.filter,
+                  brightness: selected.brightness,
+                  contrast: selected.contrast,
+                  saturation: selected.saturation ?? 1,
+                  warmth: selected.warmth ?? 0,
+                })
+              }
+              className="w-full py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-medium text-sky-300 cursor-pointer"
+            >
+              Áp dụng màu này cho tất cả clip
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-zinc-400">
                   <span>Fade vào</span>
                   <span>{selected.fadeIn.toFixed(1)}s</span>
                 </div>
@@ -472,6 +754,59 @@ export const InspectorPanel: React.FC = () => {
               className="w-full"
             />
           </label>
+
+          {/* Quick Text Options: Uppercase, Shadow, Align, Apply All */}
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              onClick={() =>
+                updateClip(
+                  selected!.id,
+                  (c) => (c.kind === 'text' ? { ...c, style: { ...c.style, uppercase: !c.style.uppercase } } : c),
+                  true
+                )
+              }
+              className={`py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                selected.style.uppercase
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                  : 'bg-white/5 border-white/10 text-zinc-400'
+              }`}
+            >
+              IN HOA
+            </button>
+            <button
+              onClick={() =>
+                updateClip(
+                  selected!.id,
+                  (c) => (c.kind === 'text' ? { ...c, style: { ...c.style, shadow: !c.style.shadow } } : c),
+                  true
+                )
+              }
+              className={`py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                selected.style.shadow
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                  : 'bg-white/5 border-white/10 text-zinc-400'
+              }`}
+            >
+              Đổ bóng
+            </button>
+            <button
+              onClick={() =>
+                applyStyleToAllTextClips({
+                  color: selected.style.color,
+                  strokeColor: selected.style.strokeColor,
+                  strokeWidth: selected.style.strokeWidth,
+                  bgColor: selected.style.bgColor,
+                  bgOpacity: selected.style.bgOpacity,
+                  uppercase: selected.style.uppercase,
+                  shadow: selected.style.shadow,
+                  fontSize: selected.style.fontSize,
+                })
+              }
+              className="py-1 rounded-lg border bg-sky-500/15 border-sky-500/30 text-sky-200 text-[10px] font-semibold cursor-pointer"
+            >
+              Áp tất cả
+            </button>
+          </div>
 
           <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1">

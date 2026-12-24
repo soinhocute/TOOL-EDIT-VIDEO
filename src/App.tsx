@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FolderPlus, Sliders, Sparkles, Scissors, Download, X } from 'lucide-react';
+import { FolderPlus, Sliders, Sparkles, Scissors, Download, X, Upload } from 'lucide-react';
 import { useEditorStore, getProjectDuration } from './store/useEditorStore';
+import { ingestMediaFile } from './lib/media';
 import { TopBar } from './components/TopBar';
 import { MediaPanel } from './components/MediaPanel';
 import { PreviewPlayer } from './components/PreviewPlayer';
@@ -22,11 +23,53 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<MobileSheet>('none');
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   // Restore last project from IndexedDB
   useEffect(() => {
     initFromStorage();
   }, [initFromStorage]);
+
+  // Auto-detect live Cloudflare Worker proxy on first visit so users get AI Edit & STT with zero setup
+  useEffect(() => {
+    const hasSavedConfig = Boolean(localStorage.getItem('clipmini_ai_config_v1'));
+    if (hasSavedConfig) return;
+    const base = (import.meta.env.VITE_WORKER_URL || '').trim().replace(/\/$/, '');
+    fetch(`${base}/api/health`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { ok?: boolean; providers?: { gemini?: boolean; groq?: boolean; openai?: boolean } } | null) => {
+        if (!data?.ok) return;
+        const p = data.providers || {};
+        if (p.gemini || p.groq || p.openai) {
+          useEditorStore.getState().setAIConfig({
+            provider: 'worker',
+            sttProvider: p.groq ? 'groq' : p.gemini ? 'gemini' : 'openai',
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleWindowDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFiles(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+    const state = useEditorStore.getState();
+    state.setToast(`Đang nhập ${files.length} file kéo thả...`, 'info');
+    const results = [];
+    for (const file of files) {
+      try {
+        results.push(await ingestMediaFile(file));
+      } catch (err) {
+        state.setToast(err instanceof Error ? err.message : `Lỗi đọc ${file.name}`, 'error');
+      }
+    }
+    if (results.length > 0) {
+      state.addAssets(results, true);
+      state.setToast(`Đã thêm ${results.length} file vào dự án & Timeline!`, 'success');
+    }
+  };
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -80,7 +123,19 @@ export function App() {
   }, []);
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[#0b0d12] text-zinc-100 overflow-hidden">
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          if (!isDraggingFiles) setIsDraggingFiles(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingFiles(false);
+      }}
+      onDrop={handleWindowDrop}
+      className="h-[100dvh] w-full flex flex-col bg-[#0b0d12] text-zinc-100 overflow-hidden relative"
+    >
       <TopBar
         onOpenAutoEdit={() => setAutoEditOpen(true)}
         onOpenExport={() => setExportOpen(true)}
@@ -204,6 +259,20 @@ export function App() {
       <AutoEditModal open={autoEditOpen} onClose={() => setAutoEditOpen(false)} />
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
       <ShareModal open={shareOpen} onClose={() => setShareOpen(false)} />
+
+      {/* Drag & Drop File Import Overlay */}
+      {isDraggingFiles && (
+        <div
+          onDragLeave={() => setIsDraggingFiles(false)}
+          className="fixed inset-0 z-[70] bg-violet-950/75 backdrop-blur-sm border-4 border-dashed border-sky-400 flex flex-col items-center justify-center gap-3 pointer-events-none"
+        >
+          <div className="w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-400 flex items-center justify-center">
+            <Upload className="w-8 h-8 text-sky-300" />
+          </div>
+          <p className="text-base font-bold text-white">Thả Video / Ảnh / Nhạc vào đây</p>
+          <p className="text-xs text-sky-200">Tự động phân tích & thêm vào Timeline</p>
+        </div>
+      )}
 
       {/* Toast */}
       {toast && (

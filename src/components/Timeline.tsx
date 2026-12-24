@@ -398,8 +398,17 @@ export const Timeline: React.FC = () => {
                           </div>
                         )}
 
+                        {/* Transition indicator badge */}
+                        {clip.kind === 'video' && clip.transition && clip.transition !== 'none' && (
+                          <span
+                            title={`Chuyển cảnh: ${clip.transition}`}
+                            className="relative z-10 ml-2 w-2 h-2 rounded-full bg-fuchsia-400 shrink-0 shadow"
+                          />
+                        )}
+
                         {/* Label */}
-                        <span className="relative z-10 px-2.5 text-[10px] font-semibold truncate pointer-events-none drop-shadow">
+                        <span className="relative z-10 px-2 text-[10px] font-semibold truncate pointer-events-none drop-shadow">
+                          {clip.kind === 'video' && clip.effect && clip.effect !== 'none' ? '✨ ' : ''}
                           {clip.kind === 'text' ? clip.text : asset?.name || 'Clip'}
                         </span>
 
