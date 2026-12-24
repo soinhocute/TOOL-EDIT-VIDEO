@@ -1,0 +1,17 @@
+name = "clipmini-studio"
+main = "deploy/worker-proxy.js"
+compatibility_date = "2025-05-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# Secrets (KHÔNG ghi key vào file này! Dùng lệnh wrangler secret put):
+#   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put GROQ_API_KEY
+#   npx wrangler secret put OPENAI_API_KEY
+#
+# Tuỳ chọn giới hạn CORS domain cho Worker (mặc định "*" để dùng thử dễ dàng):
+[vars]
+ALLOWED_ORIGIN = "*"

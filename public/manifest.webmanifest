@@ -1,0 +1,18 @@
+{
+  "name": "ClipMini Studio",
+  "short_name": "ClipMini",
+  "description": "Tool tự động edit video theo yêu cầu, chỉnh sửa trực tiếp trên điện thoại & laptop, siêu nhẹ.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

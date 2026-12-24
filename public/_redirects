@@ -1,0 +1,2 @@
+# Cloudflare Pages SPA fallback (API routes are handled automatically by /functions/api/*)
+/* /index.html 200

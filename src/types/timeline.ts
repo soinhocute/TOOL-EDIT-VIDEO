@@ -1,0 +1,232 @@
+export type AspectRatioId = '9:16' | '16:9' | '1:1' | '4:5';
+
+export const ASPECT_RATIOS: Record<
+  AspectRatioId,
+  { label: string; width: number; height: number; short: string }
+> = {
+  '9:16': { label: 'Dọc 9:16 (TikTok / Reels)', width: 1080, height: 1920, short: '9:16' },
+  '16:9': { label: 'Ngang 16:9 (YouTube)', width: 1920, height: 1080, short: '16:9' },
+  '1:1': { label: 'Vuông 1:1 (Feed)', width: 1080, height: 1080, short: '1:1' },
+  '4:5': { label: 'Dọc 4:5 (Instagram)', width: 1080, height: 1350, short: '4:5' },
+};
+
+export type FilterPresetId = 'none' | 'vivid' | 'warm' | 'cool' | 'bw' | 'vintage' | 'cinematic';
+
+export const FILTER_PRESETS: Record<FilterPresetId, { label: string; css: string }> = {
+  none: { label: 'Gốc', css: 'none' },
+  vivid: { label: 'Rực rỡ', css: 'contrast(1.12) saturate(1.32)' },
+  warm: { label: 'Ấm áp', css: 'sepia(0.22) saturate(1.22) brightness(1.04)' },
+  cool: { label: 'Mát lạnh', css: 'hue-rotate(12deg) saturate(1.08) contrast(1.08)' },
+  bw: { label: 'Đen trắng', css: 'grayscale(1) contrast(1.2)' },
+  vintage: { label: 'Vintage', css: 'sepia(0.45) contrast(0.95) brightness(1.03) saturate(0.85)' },
+  cinematic: { label: 'Điện ảnh', css: 'contrast(1.18) saturate(0.92) brightness(0.97)' },
+};
+
+export type AssetType = 'video' | 'image' | 'audio';
+
+export interface TimeRange {
+  start: number;
+  end: number;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  removed?: boolean;
+}
+
+export interface MediaAsset {
+  id: string;
+  type: AssetType;
+  name: string;
+  mimeType: string;
+  size: number;
+  duration: number;
+  width?: number;
+  height?: number;
+  /** Transient runtime object URL (not serialized to .veproj.json) */
+  url?: string;
+  /** Small JPEG data URL thumbnail for quick display & persistence */
+  thumbnail?: string;
+  /** Normalized 0..1 peak amplitudes for timeline waveform drawing */
+  waveform?: number[];
+  /** Detected active speech/non-silent ranges in seconds */
+  activeRanges?: TimeRange[];
+  /** Detected audio beat/onset timestamps in seconds */
+  beats?: number[];
+  /** Speech-to-text transcript segments with timestamps */
+  transcript?: TranscriptSegment[];
+  /** Whether asset originates from built-in demo generator */
+  isDemo?: boolean;
+}
+
+export type TrackType = 'video' | 'overlay' | 'text' | 'audio';
+
+export interface BaseClip {
+  id: string;
+  start: number; // timeline start in seconds
+  end: number; // timeline end in seconds
+}
+
+export interface VideoClip extends BaseClip {
+  kind: 'video';
+  assetId: string;
+  sourceStart: number;
+  sourceEnd: number;
+  speed: number; // 0.25 .. 4
+  volume: number; // 0 .. 2
+  muted: boolean;
+  fit: 'cover' | 'contain';
+  scale: number; // 0.5 .. 2.5
+  offsetX: number; // -0.5 .. 0.5
+  offsetY: number; // -0.5 .. 0.5
+  filter: FilterPresetId;
+  brightness: number; // 0.5 .. 1.5
+  contrast: number; // 0.5 .. 1.5
+  fadeIn: number; // seconds
+  fadeOut: number; // seconds
+  kenBurns?: 'none' | 'zoom-in' | 'zoom-out';
+}
+
+export interface TextStyle {
+  fontFamily: string;
+  fontSize: number; // px relative to canvas width 1080
+  bold: boolean;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  bgColor: string;
+  bgOpacity: number;
+  x: number; // 0..1 normalized center X
+  y: number; // 0..1 normalized center Y
+  align: 'left' | 'center' | 'right';
+  animation: 'none' | 'fade' | 'pop';
+}
+
+export interface TextClip extends BaseClip {
+  kind: 'text';
+  text: string;
+  style: TextStyle;
+}
+
+export interface OverlayClip extends BaseClip {
+  kind: 'overlay';
+  assetId: string;
+  x: number; // 0..1 normalized center X
+  y: number; // 0..1 normalized center Y
+  scale: number; // 0.1..1.2 fraction of canvas width
+  opacity: number; // 0..1
+  borderRadius: number; // px relative to 1080 canvas width
+  animation: 'none' | 'fade' | 'pop';
+}
+
+export interface AudioClip extends BaseClip {
+  kind: 'audio';
+  assetId: string;
+  sourceStart: number;
+  sourceEnd: number;
+  volume: number; // 0 .. 2
+  muted: boolean;
+  fadeIn: number;
+  fadeOut: number;
+}
+
+export type TimelineClip = VideoClip | OverlayClip | TextClip | AudioClip;
+
+export interface TimelineTrack {
+  id: string;
+  type: TrackType;
+  label: string;
+  muted?: boolean;
+  hidden?: boolean;
+  clips: TimelineClip[];
+}
+
+export interface ProjectCanvas {
+  aspectRatio: AspectRatioId;
+  width: number;
+  height: number;
+  fps: number;
+  bgColor: string;
+}
+
+export interface TimelineProject {
+  version: '1.0';
+  id: string;
+  name: string;
+  updatedAt: number;
+  canvas: ProjectCanvas;
+  assets: MediaAsset[];
+  tracks: TimelineTrack[];
+}
+
+export interface AIConfig {
+  provider: 'local' | 'worker' | 'gemini' | 'openai-compatible';
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+  /** Optional external Cloudflare Worker URL; empty string uses same-origin /api */
+  workerUrl?: string;
+  /** Optional separate STT endpoint (e.g. Groq Whisper) — falls back to apiKey/provider if empty */
+  sttProvider?: 'auto' | 'groq' | 'openai' | 'gemini';
+  sttApiKey?: string;
+}
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  fontSize: 58,
+  bold: true,
+  color: '#ffffff',
+  strokeColor: '#000000',
+  strokeWidth: 8,
+  bgColor: '#000000',
+  bgOpacity: 0.45,
+  x: 0.5,
+  y: 0.78,
+  align: 'center',
+  animation: 'pop',
+};
+
+export const SUBTITLE_STYLES: Record<string, { label: string; style: Partial<TextStyle> }> = {
+  tiktokYellow: {
+    label: 'Vàng TikTok',
+    style: { color: '#FFD400', strokeColor: '#000000', strokeWidth: 10, bgOpacity: 0, bold: true },
+  },
+  cleanWhite: {
+    label: 'Trắng sạch',
+    style: { color: '#FFFFFF', strokeColor: '#000000', strokeWidth: 6, bgColor: '#000000', bgOpacity: 0.55, bold: true },
+  },
+  neonCyber: {
+    label: 'Tím Neon',
+    style: { color: '#F5F3FF', strokeColor: '#6D28D9', strokeWidth: 10, bgColor: '#1E1B4B', bgOpacity: 0.55, bold: true },
+  },
+  minimal: {
+    label: 'Tối giản',
+    style: { color: '#111827', strokeColor: '#FFFFFF', strokeWidth: 0, bgColor: '#FFFFFF', bgOpacity: 0.92, bold: true },
+  },
+};
+
+export function createEmptyProject(name = 'Dự án mới'): TimelineProject {
+  return {
+    version: '1.0',
+    id: `proj_${Date.now().toString(36)}`,
+    name,
+    updatedAt: Date.now(),
+    canvas: {
+      aspectRatio: '9:16',
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      bgColor: '#000000',
+    },
+    assets: [],
+    tracks: [
+      { id: 't_text', type: 'text', label: 'Chữ / Phụ đề', clips: [] },
+      { id: 't_overlay', type: 'overlay', label: 'Ảnh chèn', clips: [] },
+      { id: 't_video', type: 'video', label: 'Video / Ảnh', clips: [] },
+      { id: 't_audio', type: 'audio', label: 'Nhạc nền', clips: [] },
+    ],
+  };
+}
