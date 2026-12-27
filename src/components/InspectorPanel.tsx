@@ -1,11 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Scissors,
   Trash2,
   ArrowLeft,
   ArrowRight,
-  Volume2,
-  VolumeX,
   Sliders,
   Type,
   Music,
@@ -16,6 +14,10 @@ import {
   FlipVertical2,
   RotateCw,
   Sparkles,
+  ArrowUp,
+  ArrowDown,
+  Loader2,
+  Eraser,
 } from 'lucide-react';
 import {
   ASPECT_RATIOS,
@@ -30,7 +32,10 @@ import {
   type VideoEffectType,
 } from '../types/timeline';
 import { useEditorStore } from '../store/useEditorStore';
-import { clamp, formatTime, roundTime } from '../lib/id';
+import { clamp, formatTime, roundTime, uid } from '../lib/id';
+import { removeImageBackgroundSmart } from '../lib/bgRemoval';
+import { AudioEqControls } from './AudioEqControls';
+import { ChromaKeyControls } from './ChromaKeyControls';
 
 export const InspectorPanel: React.FC = () => {
   const project = useEditorStore((s) => s.project);
@@ -41,10 +46,60 @@ export const InspectorPanel: React.FC = () => {
   const duplicateClip = useEditorStore((s) => s.duplicateClip);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const moveClipOrder = useEditorStore((s) => s.moveClipOrder);
+  const moveOverlayLayer = useEditorStore((s) => s.moveOverlayLayer);
   const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
   const setCanvasBgColor = useEditorStore((s) => s.setCanvasBgColor);
   const applyToAllVideoClips = useEditorStore((s) => s.applyToAllVideoClips);
   const applyStyleToAllTextClips = useEditorStore((s) => s.applyStyleToAllTextClips);
+  const blobMap = useEditorStore((s) => s.blobMap);
+  const addAssets = useEditorStore((s) => s.addAssets);
+  const setToast = useEditorStore((s) => s.setToast);
+  const [removingBg, setRemovingBg] = useState(false);
+
+  const handleSmartRemoveBg = async (targetClipId: string, assetId: string, assetName: string) => {
+    const blob = blobMap.get(assetId);
+    if (!blob) {
+      setToast('Không tìm thấy file ảnh gốc để tách nền.', 'error');
+      return;
+    }
+    setRemovingBg(true);
+    try {
+      const { pngBlob, thumbnail, width, height } = await removeImageBackgroundSmart(blob, 38);
+      const newId = uid('img');
+      const url = URL.createObjectURL(pngBlob);
+      const newName = `${assetName.replace(/\.[^.]+$/, '')}-nobg.png`;
+      addAssets(
+        [
+          {
+            blob: pngBlob,
+            asset: {
+              id: newId,
+              type: 'image',
+              name: newName,
+              mimeType: 'image/png',
+              size: pngBlob.size,
+              duration: 3.5,
+              width,
+              height,
+              url,
+              thumbnail,
+            },
+          },
+        ],
+        false
+      );
+      updateClip(
+        targetClipId,
+        (c) => (c.kind === 'overlay' || c.kind === 'video' ? { ...c, assetId: newId } : c),
+        true
+      );
+      setToast('Đã tách nền AI & lưu ảnh PNG trong suốt vào Kho lưu trữ!', 'success');
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Tách nền thất bại.', 'error');
+    } finally {
+      setRemovingBg(false);
+    }
+  };
 
   let selected: TimelineClip | null = null;
   for (const t of project.tracks) {
@@ -331,6 +386,74 @@ export const InspectorPanel: React.FC = () => {
                 <RotateCw className="w-3.5 h-3.5" /> {selected.rotation || 0}°
               </button>
             </div>
+
+            {/* Free Tilt Angle + Transparency */}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-0.5">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Góc nghiêng</span>
+                  <span className="font-mono">{selected.rotationAngle || 0}°</span>
+                </div>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={selected.rotationAngle || 0}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, rotationAngle: parseInt(e.target.value, 10) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+              <label className="block space-y-0.5">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Độ trong suốt</span>
+                  <span className="font-mono">{Math.round((selected.opacity ?? 1) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={selected.opacity ?? 1}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, opacity: parseFloat(e.target.value) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+            </div>
+
+            {/* Background removal for video or image */}
+            <div className="space-y-1.5 pt-1">
+              {asset?.type === 'image' && (
+                <button
+                  type="button"
+                  disabled={removingBg}
+                  onClick={() => handleSmartRemoveBg(selected!.id, asset.id, asset.name)}
+                  className="w-full py-1.5 px-2 rounded-lg bg-gradient-to-r from-emerald-600/30 to-sky-600/30 border border-emerald-400/40 text-emerald-100 text-[10px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {removingBg ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eraser className="w-3 h-3" />}
+                  {removingBg ? 'Đang tách nền...' : 'Xóa nền ảnh 1 chạm (PNG trong suốt)'}
+                </button>
+              )}
+              <ChromaKeyControls
+                config={selected.chromaKey}
+                onInteractionStart={pushHistorySnapshot}
+                onChange={(chromaKey) =>
+                  updateClip(selected!.id, (c) =>
+                    c.kind === 'video' ? { ...c, chromaKey } : c
+                  )
+                }
+              />
+            </div>
           </div>
 
           {/* Transitions & VFX (CapCut style) */}
@@ -459,42 +582,29 @@ export const InspectorPanel: React.FC = () => {
               </label>
             )}
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() =>
-                  updateClip(
-                    selected!.id,
-                    (c) => (c.kind === 'video' ? { ...c, muted: !c.muted } : c),
-                    true
-                  )
-                }
-                className={`p-1.5 rounded-lg border cursor-pointer ${
-                  selected.muted
-                    ? 'bg-rose-500/20 border-rose-500/30 text-rose-300'
-                    : 'bg-white/5 border-white/10 text-zinc-200'
-                }`}
-              >
-                {selected.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.05}
-                value={selected.muted ? 0 : selected.volume}
-                onPointerDown={pushHistorySnapshot}
-                onChange={(e) => {
-                  const vol = parseFloat(e.target.value);
-                  updateClip(selected!.id, (c) =>
-                    c.kind === 'video' ? { ...c, volume: vol, muted: vol === 0 } : c
-                  );
-                }}
-                className="flex-1"
-              />
-              <span className="font-mono text-[11px] w-9 text-right">
-                {Math.round((selected.muted ? 0 : selected.volume) * 100)}%
-              </span>
-            </div>
+            <AudioEqControls
+              volume={selected.volume}
+              muted={selected.muted}
+              eq={selected.audioEq}
+              onInteractionStart={pushHistorySnapshot}
+              onToggleMute={() =>
+                updateClip(
+                  selected!.id,
+                  (c) => (c.kind === 'video' ? { ...c, muted: !c.muted } : c),
+                  true
+                )
+              }
+              onVolumeChange={(vol) =>
+                updateClip(selected!.id, (c) =>
+                  c.kind === 'video' ? { ...c, volume: vol, muted: vol === 0 } : c
+                )
+              }
+              onEqChange={(audioEq) =>
+                updateClip(selected!.id, (c) =>
+                  c.kind === 'video' ? { ...c, audioEq } : c
+                )
+              }
+            />
           </div>
 
           {/* Filters & Transitions */}
@@ -606,6 +716,49 @@ export const InspectorPanel: React.FC = () => {
               </label>
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Tông màu (Hue)</span>
+                  <span>{selected.hue ?? 0}°</span>
+                </div>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={2}
+                  value={selected.hue ?? 0}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, hue: parseInt(e.target.value, 10) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Làm mờ (Blur)</span>
+                  <span>{(selected.blur ?? 0).toFixed(1)}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={8}
+                  step={0.2}
+                  value={selected.blur ?? 0}
+                  onPointerDown={pushHistorySnapshot}
+                  onChange={(e) =>
+                    updateClip(selected!.id, (c) =>
+                      c.kind === 'video' ? { ...c, blur: parseFloat(e.target.value) } : c
+                    )
+                  }
+                  className="w-full"
+                />
+              </label>
+            </div>
+
             <button
               onClick={() =>
                 applyToAllVideoClips({
@@ -614,6 +767,8 @@ export const InspectorPanel: React.FC = () => {
                   contrast: selected.contrast,
                   saturation: selected.saturation ?? 1,
                   warmth: selected.warmth ?? 0,
+                  hue: selected.hue ?? 0,
+                  blur: selected.blur ?? 0,
                 })
               }
               className="w-full py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-medium text-sky-300 cursor-pointer"
@@ -924,6 +1079,45 @@ export const InspectorPanel: React.FC = () => {
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Ảnh chèn trên video (kéo trực tiếp trên Preview)
           </p>
+
+          {/* 1-click AI BG removal + Chroma Key */}
+          {asset && asset.type === 'image' && (
+            <button
+              type="button"
+              disabled={removingBg}
+              onClick={() => handleSmartRemoveBg(selected!.id, asset.id, asset.name)}
+              className="w-full py-2 px-2 rounded-lg bg-gradient-to-r from-emerald-600/30 to-sky-600/30 border border-emerald-400/40 text-emerald-100 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {removingBg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eraser className="w-3.5 h-3.5" />}
+              {removingBg ? 'Đang tách nền...' : 'Xóa nền ảnh 1 chạm (PNG)'}
+            </button>
+          )}
+          <ChromaKeyControls
+            config={selected.chromaKey}
+            onInteractionStart={pushHistorySnapshot}
+            onChange={(chromaKey) =>
+              updateClip(selected!.id, (c) =>
+                c.kind === 'overlay' ? { ...c, chromaKey } : c
+              )
+            }
+          />
+
+          {/* Layer Z-order */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={() => moveOverlayLayer(selected!.id, 'up')}
+              className="py-1.5 px-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowUp className="w-3 h-3 text-sky-400" /> Lên lớp ({selected.zIndex ?? 0})
+            </button>
+            <button
+              onClick={() => moveOverlayLayer(selected!.id, 'down')}
+              className="py-1.5 px-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowDown className="w-3 h-3 text-amber-400" /> Xuống lớp
+            </button>
+          </div>
+
           <label className="block space-y-1">
             <div className="flex justify-between text-[11px] text-zinc-300">
               <span>Kích thước</span>
@@ -931,8 +1125,8 @@ export const InspectorPanel: React.FC = () => {
             </div>
             <input
               type="range"
-              min={0.15}
-              max={1.1}
+              min={0.12}
+              max={1.35}
               step={0.02}
               value={selected.scale}
               onPointerDown={pushHistorySnapshot}
@@ -944,15 +1138,73 @@ export const InspectorPanel: React.FC = () => {
               className="w-full"
             />
           </label>
+
+          {/* Tilt angle + Flip */}
+          <label className="block space-y-0.5">
+            <div className="flex justify-between text-[11px] text-zinc-300">
+              <span>Góc nghiêng</span>
+              <span className="font-mono">{selected.rotation ?? 0}°</span>
+            </div>
+            <input
+              type="range"
+              min={-180}
+              max={180}
+              step={1}
+              value={selected.rotation ?? 0}
+              onPointerDown={pushHistorySnapshot}
+              onChange={(e) =>
+                updateClip(selected!.id, (c) =>
+                  c.kind === 'overlay' ? { ...c, rotation: parseInt(e.target.value, 10) } : c
+                )
+              }
+              className="w-full"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={() =>
+                updateClip(
+                  selected!.id,
+                  (c) => (c.kind === 'overlay' ? { ...c, flipH: !c.flipH } : c),
+                  true
+                )
+              }
+              className={`py-1 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                selected.flipH
+                  ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                  : 'bg-white/5 border-white/10 text-zinc-300'
+              }`}
+            >
+              <FlipHorizontal2 className="w-3 h-3" /> Lật ngang
+            </button>
+            <button
+              onClick={() =>
+                updateClip(
+                  selected!.id,
+                  (c) => (c.kind === 'overlay' ? { ...c, flipV: !c.flipV } : c),
+                  true
+                )
+              }
+              className={`py-1 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer ${
+                selected.flipV
+                  ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                  : 'bg-white/5 border-white/10 text-zinc-300'
+              }`}
+            >
+              <FlipVertical2 className="w-3 h-3" /> Lật dọc
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
               <div className="flex justify-between text-[10px] text-zinc-400">
-                <span>Độ mờ</span>
+                <span>Độ trong suốt</span>
                 <span>{Math.round(selected.opacity * 100)}%</span>
               </div>
               <input
                 type="range"
-                min={0.15}
+                min={0.05}
                 max={1}
                 step={0.05}
                 value={selected.opacity}
@@ -986,6 +1238,51 @@ export const InspectorPanel: React.FC = () => {
               />
             </label>
           </div>
+
+          {/* Overlay light/color filter */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-0.5">
+              <div className="flex justify-between text-[10px] text-zinc-400">
+                <span>Sáng</span>
+                <span>{Math.round((selected.brightness ?? 1) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.5}
+                step={0.05}
+                value={selected.brightness ?? 1}
+                onPointerDown={pushHistorySnapshot}
+                onChange={(e) =>
+                  updateClip(selected!.id, (c) =>
+                    c.kind === 'overlay' ? { ...c, brightness: parseFloat(e.target.value) } : c
+                  )
+                }
+                className="w-full"
+              />
+            </label>
+            <label className="block space-y-0.5">
+              <div className="flex justify-between text-[10px] text-zinc-400">
+                <span>Tương phản</span>
+                <span>{Math.round((selected.contrast ?? 1) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.5}
+                step={0.05}
+                value={selected.contrast ?? 1}
+                onPointerDown={pushHistorySnapshot}
+                onChange={(e) =>
+                  updateClip(selected!.id, (c) =>
+                    c.kind === 'overlay' ? { ...c, contrast: parseFloat(e.target.value) } : c
+                  )
+                }
+                className="w-full"
+              />
+            </label>
+          </div>
+
           <label className="block space-y-1">
             <span className="text-[10px] text-zinc-400">Hiệu ứng xuất hiện</span>
             <select
@@ -1049,42 +1346,29 @@ export const InspectorPanel: React.FC = () => {
       {/* Audio controls */}
       {selected.kind === 'audio' && (
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() =>
-                updateClip(
-                  selected!.id,
-                  (c) => (c.kind === 'audio' ? { ...c, muted: !c.muted } : c),
-                  true
-                )
-              }
-              className={`p-1.5 rounded-lg border cursor-pointer ${
-                selected.muted
-                  ? 'bg-rose-500/20 border-rose-500/30 text-rose-300'
-                  : 'bg-white/5 border-white/10 text-zinc-200'
-              }`}
-            >
-              {selected.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={2}
-              step={0.05}
-              value={selected.muted ? 0 : selected.volume}
-              onPointerDown={pushHistorySnapshot}
-              onChange={(e) => {
-                const vol = parseFloat(e.target.value);
-                updateClip(selected!.id, (c) =>
-                  c.kind === 'audio' ? { ...c, volume: vol, muted: vol === 0 } : c
-                );
-              }}
-              className="flex-1"
-            />
-            <span className="font-mono text-[11px] w-9 text-right">
-              {Math.round((selected.muted ? 0 : selected.volume) * 100)}%
-            </span>
-          </div>
+          <AudioEqControls
+            volume={selected.volume}
+            muted={selected.muted}
+            eq={selected.audioEq}
+            onInteractionStart={pushHistorySnapshot}
+            onToggleMute={() =>
+              updateClip(
+                selected!.id,
+                (c) => (c.kind === 'audio' ? { ...c, muted: !c.muted } : c),
+                true
+              )
+            }
+            onVolumeChange={(vol) =>
+              updateClip(selected!.id, (c) =>
+                c.kind === 'audio' ? { ...c, volume: vol, muted: vol === 0 } : c
+              )
+            }
+            onEqChange={(audioEq) =>
+              updateClip(selected!.id, (c) =>
+                c.kind === 'audio' ? { ...c, audioEq } : c
+              )
+            }
+          />
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">

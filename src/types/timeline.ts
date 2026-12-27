@@ -10,7 +10,19 @@ export const ASPECT_RATIOS: Record<
   '4:5': { label: 'Dọc 4:5 (Instagram)', width: 1080, height: 1350, short: '4:5' },
 };
 
-export type FilterPresetId = 'none' | 'vivid' | 'warm' | 'cool' | 'bw' | 'vintage' | 'cinematic';
+export type FilterPresetId =
+  | 'none'
+  | 'vivid'
+  | 'warm'
+  | 'cool'
+  | 'bw'
+  | 'vintage'
+  | 'cinematic'
+  | 'pastel'
+  | 'peach'
+  | 'cyberpunk'
+  | 'japanese'
+  | 'crisp';
 
 export const FILTER_PRESETS: Record<FilterPresetId, { label: string; css: string }> = {
   none: { label: 'Gốc', css: 'none' },
@@ -20,7 +32,26 @@ export const FILTER_PRESETS: Record<FilterPresetId, { label: string; css: string
   bw: { label: 'Đen trắng', css: 'grayscale(1) contrast(1.2)' },
   vintage: { label: 'Vintage', css: 'sepia(0.45) contrast(0.95) brightness(1.03) saturate(0.85)' },
   cinematic: { label: 'Điện ảnh', css: 'contrast(1.18) saturate(0.92) brightness(0.97)' },
+  pastel: { label: 'Pastel', css: 'brightness(1.08) saturate(0.78) contrast(0.92)' },
+  peach: { label: 'Hồng đào', css: 'sepia(0.18) hue-rotate(-14deg) saturate(1.2) brightness(1.05)' },
+  cyberpunk: { label: 'Cyberpunk', css: 'contrast(1.22) saturate(1.45) hue-rotate(-24deg)' },
+  japanese: { label: 'Phim Nhật', css: 'brightness(1.06) contrast(0.9) saturate(0.88) sepia(0.12)' },
+  crisp: { label: 'Đậm nét', css: 'contrast(1.26) saturate(1.16) brightness(1.02)' },
 };
+
+export interface ChromaKeyConfig {
+  enabled: boolean;
+  color: string; // hex color to remove, e.g. "#00ff00" or "#ffffff"
+  similarity: number; // 0.05..0.6
+  smoothness: number; // 0..0.3
+}
+
+export interface AudioEQ {
+  bass: number; // -12..+12 dB (180Hz)
+  treble: number; // -12..+12 dB (3200Hz)
+  clarity: boolean; // gentle highpass noise-cut + 2.5kHz voice boost
+  pan: number; // -1 (L) .. +1 (R)
+}
 
 export type AssetType = 'video' | 'image' | 'audio';
 
@@ -112,11 +143,19 @@ export interface VideoClip extends BaseClip {
   flipH?: boolean;
   flipV?: boolean;
   rotation?: 0 | 90 | 180 | 270;
+  /** Free tilt angle in degrees (-180..180) */
+  rotationAngle?: number;
+  /** Transparency 0..1 */
+  opacity?: number;
   filter: FilterPresetId;
   brightness: number; // 0.5 .. 1.5
   contrast: number; // 0.5 .. 1.5
   saturation?: number; // 0 .. 2
   warmth?: number; // -1 .. 1
+  hue?: number; // -180 .. 180 deg
+  blur?: number; // 0 .. 10 px
+  chromaKey?: ChromaKeyConfig;
+  audioEq?: AudioEQ;
   fadeIn: number; // seconds
   fadeOut: number; // seconds
   kenBurns?: 'none' | 'zoom-in' | 'zoom-out';
@@ -154,8 +193,17 @@ export interface OverlayClip extends BaseClip {
   x: number; // 0..1 normalized center X
   y: number; // 0..1 normalized center Y
   scale: number; // 0.1..1.2 fraction of canvas width
+  rotation?: number; // -180..180 degrees
+  flipH?: boolean;
+  flipV?: boolean;
+  zIndex?: number; // layer stacking order (higher = on top)
   opacity: number; // 0..1
   borderRadius: number; // px relative to 1080 canvas width
+  filter?: FilterPresetId;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  chromaKey?: ChromaKeyConfig;
   animation: 'none' | 'fade' | 'pop';
 }
 
@@ -166,6 +214,7 @@ export interface AudioClip extends BaseClip {
   sourceEnd: number;
   volume: number; // 0 .. 2
   muted: boolean;
+  audioEq?: AudioEQ;
   fadeIn: number;
   fadeOut: number;
 }

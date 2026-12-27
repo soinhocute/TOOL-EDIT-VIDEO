@@ -1,10 +1,15 @@
 import type { MediaAsset, TimelineProject } from '../types/timeline';
 
 const DB_NAME = 'clipmini_db_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROJECTS = 'projects';
 const STORE_BLOBS = 'blobs';
+const STORE_LIBRARY = 'library';
 const LAST_PROJECT_KEY = 'clipmini_last_project_id';
+
+export interface LibraryEntry extends MediaAsset {
+  savedAt: number;
+}
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -16,6 +21,9 @@ function openDB(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_BLOBS)) {
         db.createObjectStore(STORE_BLOBS);
+      }
+      if (!db.objectStoreNames.contains(STORE_LIBRARY)) {
+        db.createObjectStore(STORE_LIBRARY, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -149,4 +157,63 @@ export async function parseImportedProjectJson(file: File): Promise<TimelineProj
     updatedAt: Date.now(),
     assets: Array.isArray(parsed.assets) ? parsed.assets : [],
   };
+}
+
+/**
+ * Global Persistent Local Media Library (reusable across projects in IndexedDB).
+ */
+export async function saveToMediaLibrary(asset: MediaAsset, blob: Blob): Promise<void> {
+  try {
+    const { url: _url, ...clean } = asset;
+    const entry: LibraryEntry = { ...clean, savedAt: Date.now() };
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_LIBRARY, STORE_BLOBS], 'readwrite');
+      tx.objectStore(STORE_LIBRARY).put(entry);
+      tx.objectStore(STORE_BLOBS).put(blob, `lib_${asset.id}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (err) {
+    console.warn('Could not save to media library:', err);
+  }
+}
+
+export async function listMediaLibrary(): Promise<LibraryEntry[]> {
+  try {
+    const db = await openDB();
+    const items = await new Promise<LibraryEntry[]>((resolve) => {
+      const tx = db.transaction(STORE_LIBRARY, 'readonly');
+      const req = tx.objectStore(STORE_LIBRARY).getAll();
+      req.onsuccess = () => resolve((req.result as LibraryEntry[]) || []);
+      req.onerror = () => resolve([]);
+    });
+    db.close();
+    return items.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function loadLibraryItemBlob(assetId: string): Promise<Blob | null> {
+  const byLibKey = await getAssetBlob(`lib_${assetId}`);
+  if (byLibKey) return byLibKey;
+  return getAssetBlob(assetId);
+}
+
+export async function deleteFromMediaLibrary(assetId: string): Promise<void> {
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([STORE_LIBRARY, STORE_BLOBS], 'readwrite');
+      tx.objectStore(STORE_LIBRARY).delete(assetId);
+      tx.objectStore(STORE_BLOBS).delete(`lib_${assetId}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    db.close();
+  } catch {
+    // ignore
+  }
 }

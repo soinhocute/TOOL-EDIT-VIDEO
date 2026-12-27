@@ -15,7 +15,13 @@ import {
   type VideoClip,
 } from '../types/timeline';
 import { clamp, roundTime, uid } from '../lib/id';
-import { deleteAssetBlob, loadLastProjectFromDB, saveAssetBlob, saveProjectToDB } from '../lib/storage';
+import {
+  deleteAssetBlob,
+  loadLastProjectFromDB,
+  saveAssetBlob,
+  saveProjectToDB,
+  saveToMediaLibrary,
+} from '../lib/storage';
 import { syncMusicToVideoTrack } from '../lib/transcript';
 
 function ensureStandardTracks(project: TimelineProject): TimelineProject {
@@ -133,6 +139,7 @@ interface EditorState {
   duplicateClip: (clipId: string) => void;
   splitClipAtPlayhead: (clipId?: string) => void;
   moveClipOrder: (clipId: string, direction: 'left' | 'right') => void;
+  moveOverlayLayer: (clipId: string, direction: 'up' | 'down') => void;
   toggleTrackMute: (trackId: string) => void;
   undo: () => void;
   redo: () => void;
@@ -343,6 +350,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         nextBlobMap.set(asset.id, blob);
         newAssets.push(asset);
         saveAssetBlob(asset.id, blob);
+        if (!asset.isDemo) {
+          saveToMediaLibrary(asset, blob);
+        }
       }
 
       const nextProject: TimelineProject = {
@@ -695,6 +705,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return next;
         });
         return { ...t, clips: repacked };
+      });
+      commit({ ...project, tracks: nextTracks }, true);
+    },
+
+    moveOverlayLayer: (clipId, direction) => {
+      const { project } = get();
+      const nextTracks = project.tracks.map((t) => {
+        if (t.type !== 'overlay') return t;
+        return {
+          ...t,
+          clips: t.clips.map((c) => {
+            if (c.id !== clipId || c.kind !== 'overlay') return c;
+            const cur = c.zIndex ?? 0;
+            return { ...c, zIndex: direction === 'up' ? cur + 1 : Math.max(-5, cur - 1) };
+          }),
+        };
       });
       commit({ ...project, tracks: nextTracks }, true);
     },

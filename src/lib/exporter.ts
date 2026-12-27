@@ -1,5 +1,5 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import type { TimelineProject } from '../types/timeline';
+import type { AudioEQ, TimelineProject } from '../types/timeline';
 import { getProjectDuration } from '../store/useEditorStore';
 import { renderFrameToCanvas, getActiveVideoClip, type DrawableMedia } from './renderer';
 
@@ -157,6 +157,58 @@ function seekVideo(video: HTMLVideoElement, targetTime: number): Promise<void> {
   });
 }
 
+function connectAudioEqChain(
+  offline: OfflineAudioContext,
+  source: AudioNode,
+  eq: AudioEQ | undefined,
+  destination: AudioNode
+): void {
+  if (!eq) {
+    source.connect(destination);
+    return;
+  }
+  let node: AudioNode = source;
+  // Clarity: gentle highpass noise-cut (85Hz) + vocal presence boost (2.5kHz)
+  if (eq.clarity) {
+    const hp = offline.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 85;
+    node.connect(hp);
+    node = hp;
+
+    const voice = offline.createBiquadFilter();
+    voice.type = 'peaking';
+    voice.frequency.value = 2500;
+    voice.Q.value = 1.1;
+    voice.gain.value = 4.5;
+    node.connect(voice);
+    node = voice;
+  }
+  if (Math.abs(eq.bass) > 0.2) {
+    const bass = offline.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 180;
+    bass.gain.value = eq.bass;
+    node.connect(bass);
+    node = bass;
+  }
+  if (Math.abs(eq.treble) > 0.2) {
+    const treble = offline.createBiquadFilter();
+    treble.type = 'highshelf';
+    treble.frequency.value = 3200;
+    treble.gain.value = eq.treble;
+    node.connect(treble);
+    node = treble;
+  }
+  if (Math.abs(eq.pan) > 0.02 && typeof offline.createStereoPanner === 'function') {
+    const pan = offline.createStereoPanner();
+    pan.pan.value = Math.max(-1, Math.min(1, eq.pan));
+    node.connect(pan);
+    node = pan;
+  }
+  node.connect(destination);
+}
+
 /**
  * Offline mixes all video clip audio + background music tracks into a single stereo AudioBuffer.
  */
@@ -222,7 +274,7 @@ async function mixProjectAudio(
         gain.gain.linearRampToValueAtTime(0, c.end);
       }
       src.connect(gain);
-      gain.connect(offline.destination);
+      connectAudioEqChain(offline, gain, c.audioEq, offline.destination);
       const srcDur = Math.min(buf.duration - c.sourceStart, c.sourceEnd - c.sourceStart);
       if (srcDur > 0.05) {
         src.start(c.start, Math.max(0, c.sourceStart), srcDur);
@@ -250,7 +302,7 @@ async function mixProjectAudio(
         gain.gain.linearRampToValueAtTime(0, c.end);
       }
       src.connect(gain);
-      gain.connect(offline.destination);
+      connectAudioEqChain(offline, gain, c.audioEq, offline.destination);
       const srcDur = Math.min(buf.duration - c.sourceStart, c.sourceEnd - c.sourceStart);
       if (srcDur > 0.05) {
         src.start(c.start, Math.max(0, c.sourceStart), srcDur);

@@ -6,6 +6,7 @@ import {
   type VideoClip,
 } from '../types/timeline';
 import { clamp } from './id';
+import { getChromaKeyedCanvas } from './bgRemoval';
 
 export type DrawableMedia = HTMLVideoElement | HTMLImageElement;
 
@@ -23,9 +24,9 @@ export function getActiveVideoClip(project: TimelineProject, time: number): Vide
 export function getActiveOverlayClips(project: TimelineProject, time: number): OverlayClip[] {
   const track = project.tracks.find((t) => t.type === 'overlay');
   if (!track || track.hidden) return [];
-  return track.clips.filter(
-    (c): c is OverlayClip => c.kind === 'overlay' && time >= c.start && time < c.end
-  );
+  return track.clips
+    .filter((c): c is OverlayClip => c.kind === 'overlay' && time >= c.start && time < c.end)
+    .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
 }
 
 export function getActiveTextClips(project: TimelineProject, time: number): TextClip[] {
@@ -51,6 +52,28 @@ function buildFilterString(clip: VideoClip): string {
     } else {
       parts.push(`hue-rotate(${Math.round(clip.warmth * 28)}deg)`);
     }
+  }
+  if (clip.hue !== undefined && Math.abs(clip.hue) >= 1) {
+    parts.push(`hue-rotate(${Math.round(clip.hue)}deg)`);
+  }
+  if (clip.blur !== undefined && clip.blur >= 0.2) {
+    parts.push(`blur(${clip.blur.toFixed(1)}px)`);
+  }
+  return parts.length > 0 ? parts.join(' ') : 'none';
+}
+
+function buildOverlayFilterString(ov: OverlayClip): string {
+  const base = ov.filter ? FILTER_PRESETS[ov.filter]?.css || 'none' : 'none';
+  const parts: string[] = [];
+  if (base !== 'none') parts.push(base);
+  if (ov.brightness !== undefined && Math.abs(ov.brightness - 1) > 0.01) {
+    parts.push(`brightness(${ov.brightness.toFixed(2)})`);
+  }
+  if (ov.contrast !== undefined && Math.abs(ov.contrast - 1) > 0.01) {
+    parts.push(`contrast(${ov.contrast.toFixed(2)})`);
+  }
+  if (ov.saturation !== undefined && Math.abs(ov.saturation - 1) > 0.01) {
+    parts.push(`saturate(${ov.saturation.toFixed(2)})`);
   }
   return parts.length > 0 ? parts.join(' ') : 'none';
 }
@@ -142,7 +165,7 @@ export function renderFrameToCanvas(
     const progress = localT / clipDur;
 
     // Fade in / out opacity (keep a slight floor at clip start when paused/scrubbed avoids black flash)
-    let alpha = 1;
+    let alpha = vClip.opacity ?? 1;
     if (vClip.fadeIn > 0 && localT < vClip.fadeIn) {
       alpha = Math.min(alpha, clamp(0.18 + (localT / vClip.fadeIn) * 0.82, 0, 1));
     }
@@ -255,9 +278,14 @@ export function renderFrameToCanvas(
         const drawH = baseH * finalScale;
         const centerX = width / 2 + vClip.offsetX * width + trOffsetX + fxOffsetX;
         const centerY = height / 2 + vClip.offsetY * height + trOffsetY + fxOffsetY;
-        const rotRad = ((vClip.rotation || 0) * Math.PI) / 180;
+        const rotRad = (((vClip.rotation || 0) + (vClip.rotationAngle || 0)) * Math.PI) / 180;
         const sx = vClip.flipH ? -1 : 1;
         const sy = vClip.flipV ? -1 : 1;
+
+        const drawableSource: CanvasImageSource =
+          vClip.chromaKey?.enabled
+            ? getChromaKeyedCanvas(media, vClip.chromaKey, Math.max(480, Math.min(960, width))) || media
+            : media;
 
         ctx.save();
         ctx.globalAlpha = clamp(alpha, 0, 1);
@@ -267,13 +295,13 @@ export function renderFrameToCanvas(
         if (rotRad !== 0) ctx.rotate(rotRad);
         if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
         try {
-          ctx.drawImage(media, -drawW / 2, -drawH / 2, drawW, drawH);
+          ctx.drawImage(drawableSource, -drawW / 2, -drawH / 2, drawW, drawH);
           // Lightweight Glitch RGB horizontal shift overlay
           if (fx === 'glitch' && Math.sin(time * 19) > 0.45) {
             ctx.globalAlpha = 0.28;
             ctx.filter = 'hue-rotate(150deg) saturate(2.5)';
             ctx.drawImage(
-              media,
+              drawableSource,
               -drawW / 2 + width * 0.02,
               -drawH / 2 - height * 0.004,
               drawW,
@@ -281,7 +309,7 @@ export function renderFrameToCanvas(
             );
             ctx.filter = 'hue-rotate(-140deg) saturate(2.5)';
             ctx.drawImage(
-              media,
+              drawableSource,
               -drawW / 2 - width * 0.02,
               -drawH / 2 + height * 0.004,
               drawW,
@@ -360,19 +388,22 @@ export function renderFrameToCanvas(
       }
     }
 
-    const targetW = width * clamp(ov.scale, 0.1, 1.2) * popScale;
+    const targetW = width * clamp(ov.scale, 0.1, 1.4) * popScale;
     const targetH = targetW * (mh / mw);
     const cx = ov.x * width;
     const cy = ov.y * height;
-    const drawX = cx - targetW / 2;
-    const drawY = cy - targetH / 2;
     const radius = Math.max(0, ov.borderRadius * scaleFactor);
+    const rotRad = ((ov.rotation || 0) * Math.PI) / 180;
+    const ovSource: CanvasImageSource =
+      ov.chromaKey?.enabled
+        ? getChromaKeyedCanvas(media, ov.chromaKey, Math.max(480, Math.min(960, width))) || media
+        : media;
 
     if (outTextBounds) {
       outTextBounds.push({
         id: ov.id,
-        x: drawX,
-        y: drawY,
+        x: cx - targetW / 2,
+        y: cy - targetH / 2,
         width: targetW,
         height: targetH,
       });
@@ -380,13 +411,18 @@ export function renderFrameToCanvas(
 
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
+    const ovFilter = buildOverlayFilterString(ov);
+    if (ovFilter !== 'none') ctx.filter = ovFilter;
+    ctx.translate(cx, cy);
+    if (rotRad !== 0) ctx.rotate(rotRad);
+    if (ov.flipH || ov.flipV) ctx.scale(ov.flipH ? -1 : 1, ov.flipV ? -1 : 1);
     if (radius > 0) {
       ctx.beginPath();
-      ctx.roundRect(drawX, drawY, targetW, targetH, radius);
+      ctx.roundRect(-targetW / 2, -targetH / 2, targetW, targetH, radius);
       ctx.clip();
     }
     try {
-      ctx.drawImage(media, drawX, drawY, targetW, targetH);
+      ctx.drawImage(ovSource, -targetW / 2, -targetH / 2, targetW, targetH);
     } catch {
       // ignore
     }

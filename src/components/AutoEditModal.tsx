@@ -29,6 +29,11 @@ import {
   parseSrtOrVtt,
   transcribeAssetWithAI,
 } from '../lib/transcript';
+import {
+  applyRangeCutOrReplace,
+  parseRangePromptAI,
+  parseRangePromptLocal,
+} from '../lib/rangeEditor';
 import { downloadBlob, formatTime } from '../lib/id';
 import { SUBTITLE_STYLES, type TranscriptSegment } from '../types/timeline';
 
@@ -86,7 +91,7 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setToast = useEditorStore((s) => s.setToast);
 
-  const [tab, setTab] = useState<'prompt' | 'transcript'>('transcript');
+  const [tab, setTab] = useState<'range' | 'transcript' | 'prompt'>('range');
   const [preset, setPreset] = useState<AutoEditPreset>('short-tiktok');
   const [prompt, setPrompt] = useState(PRESETS[0].samplePrompt);
   const [showKeySettings, setShowKeySettings] = useState(false);
@@ -94,6 +99,20 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
   const [running, setRunning] = useState(false);
   const [summary, setSummary] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Range cut & replace state ("cắt 14-18s nối lại" / "cắt 14-18s chèn ảnh")
+  const imageAssets = useMemo(
+    () => project.assets.filter((a) => a.type === 'image'),
+    [project.assets]
+  );
+  const [rangePrompt, setRangePrompt] = useState('Cắt đoạn từ giây 14-18 rồi nối khít 2 đầu lại');
+  const [rangeStart, setRangeStart] = useState<string>('14');
+  const [rangeEnd, setRangeEnd] = useState<string>('18');
+  const [rangeMode, setRangeMode] = useState<'remove' | 'replace'>('remove');
+  const [replaceImageId, setReplaceImageId] = useState<string>('');
+  const [shiftCaptionsOpt, setShiftCaptionsOpt] = useState(true);
+  const chosenImageId =
+    imageAssets.find((a) => a.id === replaceImageId)?.id || imageAssets[0]?.id || '';
 
   // Transcript / semantic cut state
   const targetAssets = useMemo(
@@ -241,6 +260,62 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
     }
   };
 
+  const handleRunRangeCut = async () => {
+    setError(null);
+    setSummary(null);
+    setRunning(true);
+    try {
+      // First check if user typed explicit numeric range in prompt or use the numeric inputs directly
+      const hasPromptRange = /\d+(?:\.\d+)?\s*(?:-|–|—|đến|tới|to)\s*\d+/.test(rangePrompt.toLowerCase());
+      let ranges: Array<{ start: number; end: number }> = [];
+      let mode: 'remove' | 'replace' = rangeMode;
+      let targetImgId = chosenImageId;
+
+      if (hasPromptRange) {
+        if (aiConfig.provider === 'worker' || (aiConfig.provider === 'gemini' && aiConfig.apiKey.trim())) {
+          const parsed = await parseRangePromptAI(project, rangePrompt, aiConfig, chosenImageId || undefined);
+          ranges = parsed.ranges;
+          mode = parsed.mode === 'replace' || rangeMode === 'replace' ? 'replace' : 'remove';
+          targetImgId = parsed.replaceAssetId || chosenImageId;
+        } else {
+          const parsed = parseRangePromptLocal(rangePrompt, chosenImageId || undefined);
+          ranges = parsed.ranges;
+          mode = parsed.mode === 'replace' || rangeMode === 'replace' ? 'replace' : 'remove';
+        }
+      }
+
+      if (ranges.length === 0) {
+        const s = parseFloat(rangeStart);
+        const e = parseFloat(rangeEnd);
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s + 0.1) {
+          throw new Error('Hãy nhập khoảng giây hợp lệ (ví dụ: Từ 14 đến 18) hoặc ghi rõ trong ô yêu cầu.');
+        }
+        ranges = [{ start: s, end: e }];
+      }
+
+      const res = applyRangeCutOrReplace(project, {
+        ranges,
+        mode,
+        replaceAssetId: mode === 'replace' ? targetImgId : undefined,
+        syncMusic: syncMusicOpt,
+        shiftCaptions: shiftCaptionsOpt,
+        autoPunchZoom: autoPunchZoomOpt,
+      });
+      applyProjectSnapshot(res.project, true);
+      setSummary(res.summary);
+      setToast(
+        mode === 'replace'
+          ? 'Đã cắt đoạn & chèn ảnh đúng vào vị trí đó!'
+          : 'Đã cắt bỏ đoạn video & nối khít 2 đầu!',
+        'success'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi cắt/thay đoạn video.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const handleApplyTranscriptCut = () => {
     if (!activeAsset) {
       setError('Hãy chọn 1 video để áp dụng cắt sửa.');
@@ -296,34 +371,48 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
 
         {/* Mode Tabs */}
         <div className="px-4 pt-3 shrink-0">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/10 text-xs font-semibold">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/30 border border-white/10 text-[11px] font-semibold">
+            <button
+              onClick={() => {
+                setTab('range');
+                setError(null);
+              }}
+              className={`py-2 rounded-lg flex items-center justify-center gap-1 transition cursor-pointer ${
+                tab === 'range'
+                  ? 'bg-violet-600 text-white shadow'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              Cắt & Thay đoạn
+            </button>
             <button
               onClick={() => {
                 setTab('transcript');
                 setError(null);
               }}
-              className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`py-2 rounded-lg flex items-center justify-center gap-1 transition cursor-pointer ${
                 tab === 'transcript'
                   ? 'bg-violet-600 text-white shadow'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <MessageSquareText className="w-3.5 h-3.5" />
-              Cắt theo lời thoại (TikTok)
+              Theo lời thoại
             </button>
             <button
               onClick={() => {
                 setTab('prompt');
                 setError(null);
               }}
-              className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`py-2 rounded-lg flex items-center justify-center gap-1 transition cursor-pointer ${
                 tab === 'prompt'
                   ? 'bg-violet-600 text-white shadow'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Tự động Edit nhanh
+              Tự động nhanh
             </button>
           </div>
         </div>
@@ -500,6 +589,146 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {/* TAB 0: AI Cut & Replace Exact Range (e.g. 14s-18s join OR insert image) */}
+          {tab === 'range' && (
+            <div className="space-y-3 text-xs">
+              <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/25 text-[11px] text-violet-100 leading-relaxed">
+                Gõ yêu cầu kiểu tự nhiên (vd: <em>&quot;cắt đoạn từ giây 14-18 và nối lại&quot;</em> hoặc <em>&quot;cắt từ 2-5s rồi chèn ảnh vào chỗ đó&quot;</em>) — tool sẽ tự cắt đúng 2 đầu, bỏ đoạn giữa, <strong>nối khít 2 đoạn</strong> hoặc <strong>chèn ảnh thay thế</strong>!
+              </div>
+
+              <textarea
+                rows={2}
+                value={rangePrompt}
+                onChange={(e) => setRangePrompt(e.target.value)}
+                placeholder='Ví dụ: "Cắt bỏ đoạn 14-18s rồi nối lại" hoặc "Cắt 0:14 đến 0:18 và chèn ảnh"'
+                className="w-full rounded-xl bg-black/35 border border-white/15 p-2.5 text-xs text-white outline-none focus:border-violet-500 resize-none"
+              />
+
+              {/* Explicit Mode */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRangeMode('remove')}
+                  className={`py-2 px-2 rounded-xl border text-[11px] font-semibold cursor-pointer ${
+                    rangeMode === 'remove'
+                      ? 'bg-rose-500/25 border-rose-400 text-rose-100'
+                      : 'bg-white/5 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  Cắt bỏ & Nối khít 2 đầu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRangeMode('replace')}
+                  className={`py-2 px-2 rounded-xl border text-[11px] font-semibold cursor-pointer ${
+                    rangeMode === 'replace'
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                      : 'bg-white/5 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  Cắt & Chèn ảnh vào chỗ đó
+                </button>
+              </div>
+
+              {/* Exact Numeric Fallback Inputs */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-zinc-400">
+                    <span>Từ giây</span>
+                    <button
+                      type="button"
+                      onClick={() => setRangeStart(useEditorStore.getState().playhead.toFixed(1))}
+                      className="text-sky-400 hover:underline cursor-pointer"
+                    >
+                      Lấy vạch phát
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    value={rangeStart}
+                    onChange={(e) => setRangeStart(e.target.value)}
+                    className="w-full bg-black/35 border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-zinc-400">
+                    <span>Đến giây</span>
+                    <button
+                      type="button"
+                      onClick={() => setRangeEnd(useEditorStore.getState().playhead.toFixed(1))}
+                      className="text-sky-400 hover:underline cursor-pointer"
+                    >
+                      Lấy vạch phát
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.2}
+                    value={rangeEnd}
+                    onChange={(e) => setRangeEnd(e.target.value)}
+                    className="w-full bg-black/35 border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-white outline-none"
+                  />
+                </label>
+              </div>
+
+              {rangeMode === 'replace' && (
+                <label className="block space-y-1">
+                  <span className="text-[10px] text-zinc-400">Chọn ảnh để chèn vào đoạn đã cắt</span>
+                  {imageAssets.length === 0 ? (
+                    <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2">
+                      Chưa có ảnh nào trong dự án. Hãy thêm ảnh trong mục <strong>Media</strong> (hoặc lấy từ <strong>Kho lưu trữ</strong>) trước nhé.
+                    </p>
+                  ) : (
+                    <select
+                      value={chosenImageId}
+                      onChange={(e) => setReplaceImageId(e.target.value)}
+                      className="w-full bg-black/35 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white outline-none"
+                    >
+                      {imageAssets.map((img) => (
+                        <option key={img.id} value={img.id} className="bg-zinc-900">
+                          {img.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              )}
+
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-zinc-200 pt-1">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncMusicOpt}
+                    onChange={(e) => setSyncMusicOpt(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Tự khớp lại nhạc nền
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shiftCaptionsOpt}
+                    onChange={(e) => setShiftCaptionsOpt(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Dịch chuyển phụ đề/ảnh chèn
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoPunchZoomOpt}
+                    onChange={(e) => setAutoPunchZoomOpt(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Zoom nhẹ chỗ nối
+                </label>
+              </div>
             </div>
           )}
 
@@ -795,7 +1024,16 @@ export const AutoEditModal: React.FC<AutoEditModalProps> = ({ open, onClose }) =
           >
             {summary ? 'Chỉnh tiếp trên Timeline' : 'Đóng'}
           </button>
-          {tab === 'transcript' ? (
+          {tab === 'range' ? (
+            <button
+              onClick={handleRunRangeCut}
+              disabled={running}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-violet-600 hover:brightness-110 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-40"
+            >
+              {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Scissors className="w-3.5 h-3.5" />}
+              {rangeMode === 'replace' ? 'Cắt & Chèn ảnh ngay' : 'Cắt & Nối khít 2 đầu'}
+            </button>
+          ) : tab === 'transcript' ? (
             <button
               onClick={handleApplyTranscriptCut}
               disabled={running || segments.length === 0}
